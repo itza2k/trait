@@ -1,0 +1,273 @@
+"""Streamlit UI for the Student Accommodation Recommender (prototype).
+
+Run:  streamlit run app.py
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+import pydeck as pdk
+import streamlit as st
+
+from generate_data import main as generate_listings
+from osm_features import DTU, add_features
+from recommender import CRITERIA, rank_listings, sensitivity
+
+DATA_DIR = Path(__file__).parent / "data"
+LISTINGS_CSV = DATA_DIR / "listings.csv"
+FEEDBACK_CSV = DATA_DIR / "feedback.csv"
+
+DEFAULTS = {
+    "max_rent": 7000,
+    "max_commute": 45,
+    "w_rent": 8,
+    "w_commute": 8,
+    "w_transport": 5,
+    "w_supermarkets": 4,
+    "w_gyms": 2,
+    "areas": [],
+    "top_n": 5,
+}
+
+st.set_page_config(page_title="Student Accommodation Recommender", layout="wide")
+
+
+# --------------------------------------------------------------------------
+# State & data
+# --------------------------------------------------------------------------
+def init_state() -> None:
+    for k, v in DEFAULTS.items():
+        st.session_state.setdefault(k, v)
+    st.session_state.setdefault("user_id", uuid.uuid4().hex[:8])
+    st.session_state.setdefault("saved", set())
+    st.session_state.setdefault("rejected", set())
+
+
+def reset_controls() -> None:
+    for k, v in DEFAULTS.items():
+        st.session_state[k] = v
+
+
+def clear_feedback() -> None:
+    st.session_state["saved"] = set()
+    st.session_state["rejected"] = set()
+
+
+@st.cache_data(show_spinner="Computing location features...")
+def load_data(use_osm: bool) -> tuple[pd.DataFrame, str]:
+    if not LISTINGS_CSV.exists():
+        generate_listings()
+    return add_features(pd.read_csv(LISTINGS_CSV), use_osm=use_osm)
+
+
+def log_feedback(listing_id: int, action: str) -> None:
+    """Record a Save/Reject action (training data for future learning-to-rank)."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    row = pd.DataFrame(
+        [
+            {
+                "user_id": st.session_state["user_id"],
+                "listing_id": listing_id,
+                "action": action,
+                "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            }
+        ]
+    )
+    row.to_csv(FEEDBACK_CSV, mode="a", header=not FEEDBACK_CSV.exists(), index=False)
+    if action == "save":
+        st.session_state["saved"].add(listing_id)
+        st.session_state["rejected"].discard(listing_id)
+    elif action == "reject":
+        st.session_state["rejected"].add(listing_id)
+        st.session_state["saved"].discard(listing_id)
+
+
+# --------------------------------------------------------------------------
+# UI pieces
+# --------------------------------------------------------------------------
+def score_color(score: float) -> list[int]:
+    t = max(0.0, min(1.0, score / 100))
+    return [int(220 * (1 - t)), int(40 + 150 * t), 70, 210]
+
+
+def render_card(r: pd.Series) -> None:
+    with st.container(border=True):
+        left, mid, right = st.columns([5, 3, 2])
+        with left:
+            badge = "  ·  Saved" if r["id"] in st.session_state["saved"] else ""
+            st.markdown(f"**#{int(r['rank'])} · {r['title']}**{badge}")
+            st.caption(
+                f"{r['address']} · {r['type']} · {r['room_size_m2']} m² · "
+                f"available {r['available_from']}"
+            )
+            st.write(r["explanation"])
+        with mid:
+            st.metric("Suitability", f"{r['score']:.0f} / 100")
+            st.write(
+                f"**{r['monthly_rent_dkk']:,.0f} DKK**/month  \n"
+                f"{r['commute_min']:.0f} min to DTU · {r['dist_dtu_m'] / 1000:.1f} km"
+            )
+        with right:
+            st.button("Save", key=f"save_{r['id']}", on_click=log_feedback,
+                      args=(int(r["id"]), "save"), width="stretch")
+            st.button("Reject", key=f"reject_{r['id']}", on_click=log_feedback,
+                      args=(int(r["id"]), "reject"), width="stretch")
+
+
+def render_map(ranked: pd.DataFrame) -> None:
+    m = ranked.copy()
+    m["color"] = m["score"].apply(score_color)
+    m["score_r"] = m["score"].round(0).astype(int)
+    listings_layer = pdk.Layer(
+        "ScatterplotLayer", m, get_position="[lon, lat]", get_fill_color="color",
+        get_radius=160, pickable=True,
+    )
+    dtu_layer = pdk.Layer(
+        "ScatterplotLayer", pd.DataFrame([{"lat": DTU[0], "lon": DTU[1], "name": "DTU"}]),
+        get_position="[lon, lat]", get_fill_color=[30, 90, 220, 255], get_radius=260,
+        pickable=True,
+    )
+    view = pdk.ViewState(latitude=float(m["lat"].mean()), longitude=float(m["lon"].mean()), zoom=10.5)
+    tooltip = {"html": "<b>{title}</b><br/>Score: {score_r}<br/>Rent: {monthly_rent_dkk} DKK"
+                       "<br/>Commute: {commute_min} min"}
+    st.pydeck_chart(pdk.Deck(layers=[listings_layer, dtu_layer], initial_view_state=view, tooltip=tooltip))
+    st.caption("Blue = DTU. Listings: green = high score, red = low score.")
+
+
+def render_table(ranked: pd.DataFrame) -> None:
+    cols = ["rank", "title", "area", "type", "monthly_rent_dkk", "commute_min",
+            "nearest_stop_m", "n_supermarkets_1km", "n_gyms_1km", "score"]
+    st.dataframe(
+        ranked[cols], hide_index=True, width="stretch",
+        column_config={
+            "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f"),
+            "monthly_rent_dkk": "Rent (DKK)", "commute_min": "Commute (min)",
+            "nearest_stop_m": "Nearest stop (m)", "n_supermarkets_1km": "Supermarkets ≤1 km",
+            "n_gyms_1km": "Gyms ≤1 km",
+        },
+    )
+
+
+def render_breakdown(top: pd.DataFrame) -> None:
+    st.write("Each bar shows how many of a listing's score points come from each criterion "
+             "(weight × normalised value).")
+    chart = top.copy()
+    chart.index = [f"#{int(r)} {t[:28]}" for r, t in zip(chart["rank"], chart["title"])]
+    chart = chart[[f"contrib_{c.key}" for c in CRITERIA]]
+    chart.columns = [c.label for c in CRITERIA]
+    st.bar_chart(chart)
+
+
+def render_compare(ranked: pd.DataFrame) -> None:
+    titles = dict(zip(ranked["id"], ranked["title"] + " (id " + ranked["id"].astype(str) + ")"))
+    picked = st.multiselect("Pick 2-3 listings to compare", list(titles), format_func=titles.get,
+                            max_selections=3)
+    if len(picked) < 2:
+        st.info("Select at least two listings.")
+        return
+    sel = ranked[ranked["id"].isin(picked)].set_index("id")
+    table = pd.DataFrame(
+        {
+            "Rank": sel["rank"], "Score": sel["score"].round(0).astype(int),
+            "Rent (DKK/month)": sel["monthly_rent_dkk"], "Room size (m²)": sel["room_size_m2"],
+            "Type": sel["type"], "Area": sel["area"], "Commute (min)": sel["commute_min"],
+            "Distance to DTU (km)": (sel["dist_dtu_m"] / 1000).round(1),
+            "Nearest stop (m)": sel["nearest_stop_m"].astype(int),
+            "Supermarkets ≤1 km": sel["n_supermarkets_1km"], "Gyms ≤1 km": sel["n_gyms_1km"],
+        }
+    ).T
+    table.columns = [titles[i] for i in table.columns]
+    st.dataframe(table.astype(str), width="stretch")
+
+
+def render_sensitivity(weights: dict[str, float], filters: dict) -> None:
+    st.write("Vary one importance weight and see how the top-N changes. "
+             "Stable rankings should only change gradually.")
+    label_to_key = {c.label: c.key for c in CRITERIA}
+    label = st.selectbox("Criterion to vary", list(label_to_key))
+    n = st.session_state["top_n"]
+    table = sensitivity(st.session_state["df"], weights, label_to_key[label], top_n=n, **filters)
+    st.dataframe(table, width="stretch")
+
+
+# --------------------------------------------------------------------------
+# Main
+# --------------------------------------------------------------------------
+def main() -> None:
+    init_state()
+
+    with st.sidebar:
+        st.header("Your preferences")
+        use_osm = st.checkbox("Use OpenStreetMap data (Overpass)", value=True,
+                              help="If unavailable, synthetic POIs are used instead.")
+        df, source = load_data(use_osm)
+        st.session_state["df"] = df
+        st.caption(f"Location data: {source}")
+
+        st.subheader("Hard constraints")
+        st.slider("Max monthly rent (DKK)", 2000, 12000, step=100, key="max_rent")
+        st.slider("Max commute to DTU (min)", 10, 90, step=5, key="max_commute")
+        st.multiselect("Areas (empty = all)", sorted(df["area"].unique()), key="areas")
+
+        st.subheader("Importance (0-10)")
+        for c in CRITERIA:
+            st.slider(c.label, 0, 10, key=f"w_{c.key}")
+
+        st.slider("Shortlist size", 3, 10, key="top_n")
+        st.button("Reset preferences", on_click=reset_controls, width="stretch")
+
+        st.divider()
+        st.caption(f"Saved: {len(st.session_state['saved'])} · "
+                   f"Rejected: {len(st.session_state['rejected'])}")
+        st.button("Clear saved / rejected", on_click=clear_feedback, width="stretch")
+        if st.session_state["saved"]:
+            with st.expander("Saved listings"):
+                for _, r in df[df["id"].isin(st.session_state["saved"])].iterrows():
+                    st.write(f"{r['title']} - {r['monthly_rent_dkk']:,} DKK")
+
+    weights = {c.key: st.session_state[f"w_{c.key}"] for c in CRITERIA}
+    filters = {
+        "max_rent": st.session_state["max_rent"],
+        "max_commute": st.session_state["max_commute"],
+        "areas": st.session_state["areas"] or None,
+        "exclude_ids": set(st.session_state["rejected"]) or None,
+    }
+    ranked = rank_listings(df, weights, **filters)
+
+    st.title("Student Accommodation Recommender")
+    st.caption("Personalised decision support for finding housing near DTU. "
+               "Listings in this prototype are synthetic.")
+
+    if ranked.empty:
+        st.warning("No listings match your constraints. Try raising the rent or commute limits.")
+        return
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Matching listings", f"{len(ranked)} / {len(df)}")
+    c2.metric("Median rent (matches)", f"{ranked['monthly_rent_dkk'].median():,.0f} DKK")
+    c3.metric("Median commute (matches)", f"{ranked['commute_min'].median():.0f} min")
+
+    top = ranked.head(st.session_state["top_n"])
+    st.subheader(f"Top {len(top)} recommendations")
+    for _, r in top.iterrows():
+        render_card(r)
+
+    tab_map, tab_table, tab_why, tab_cmp, tab_sens = st.tabs(
+        ["Map", "All matches", "Why this ranking?", "Compare", "Sensitivity"]
+    )
+    with tab_map:
+        render_map(ranked)
+    with tab_table:
+        render_table(ranked)
+    with tab_why:
+        render_breakdown(top)
+    with tab_cmp:
+        render_compare(ranked)
+    with tab_sens:
+        render_sensitivity(weights, filters)
+
+
+main()
