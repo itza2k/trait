@@ -55,14 +55,72 @@ def haversine_m(lat1, lon1, lat2, lon2):
 def estimate_commute_minutes(distance_m: float, nearest_stop_m: float) -> float:
     """Rough door-to-DTU commute estimate in minutes.
 
-    PLACEHOLDER: replace with a call to a routing engine (OSRM,
-    OpenRouteService, Rejseplanen API, ...) for real travel times.
-    Takes the faster of a cycling and a public-transport heuristic.
+    Faster of the bike heuristic and a public-transport heuristic.
+    Prefer `route_minutes` (OSRM walk / bike / car) when the network is up.
     """
     road_km = distance_m * 1.35 / 1000  # detour factor over straight line
     bike = road_km / 14 * 60 + 2
     transit = 6 + nearest_stop_m / 80 + road_km / 24 * 60 + 4
     return float(round(min(bike, transit), 1))
+
+
+# FOSSGIS public OSRM. router.project-osrm.org only has the car graph,
+# so walk and bike have to hit the foot and bike servers.
+TRAVEL_MODES = ("walk", "bike", "car")
+_OSRM_TABLE = {
+    "walk": "https://routing.openstreetmap.de/routed-foot/table/v1/foot/{coords}",
+    "bike": "https://routing.openstreetmap.de/routed-bike/table/v1/bike/{coords}",
+    "car": "https://routing.openstreetmap.de/routed-car/table/v1/driving/{coords}",
+}
+_HEURISTIC = {
+    # (detour factor, speed km/h, extra minutes)
+    "walk": (1.25, 4.8, 0.0),
+    "bike": (1.35, 15.0, 1.0),
+    "car": (1.40, 32.0, 3.0),
+}
+def heuristic_minutes(distance_m, mode: str):
+    """Straight-line heuristic, minutes, for one travel mode."""
+    detour, speed, extra = _HEURISTIC[mode]
+    road_km = np.asarray(distance_m, dtype=float) * detour / 1000
+    return np.round(road_km / speed * 60 + extra, 1)
+
+
+def route_minutes(lat, lon, mode: str) -> tuple[np.ndarray, str]:
+    """Minutes from each point to DTU. Returns (minutes, source label)."""
+    lat = np.asarray(lat, dtype=float)
+    lon = np.asarray(lon, dtype=float)
+    fallback = heuristic_minutes(haversine_m(lat, lon, DTU[0], DTU[1]), mode)
+    if len(lat) == 0:
+        return fallback, "heuristic"
+
+    dest = f"{DTU[1]},{DTU[0]}"
+    coords = ";".join(f"{lo:.6f},{la:.6f}" for la, lo in zip(lat, lon)) + ";" + dest
+    n = len(lat)
+    try:
+        resp = requests.get(
+            _OSRM_TABLE[mode].format(coords=coords),
+            params={
+                "sources": ";".join(str(i) for i in range(n)),
+                "destinations": str(n),
+                "annotations": "duration",
+            },
+            headers={"User-Agent": "student-accommodation-recommender/0.1"},
+            timeout=45,
+        )
+        resp.raise_for_status()
+        durations = resp.json().get("durations") or []
+        minutes = []
+        for i, row in enumerate(durations):
+            seconds = row[0] if row else None
+            if seconds is None:
+                minutes.append(float(fallback[i]))
+            else:
+                minutes.append(round(float(seconds) / 60, 1))
+        if len(minutes) == n:
+            return np.asarray(minutes), "OSRM"
+    except (requests.RequestException, ValueError, KeyError, IndexError):
+        pass
+    return fallback, "heuristic"
 
 
 # --------------------------------------------------------------------------
@@ -171,7 +229,18 @@ def add_features(listings: pd.DataFrame, use_osm: bool = True) -> tuple[pd.DataF
     df["nearest_stop_m"] = df["nearest_stop_m"].round(0)
     _, df["n_supermarkets_1km"] = _nearest_and_count(lat, lon, pois["supermarkets"], AMENITY_RADIUS_M)
     _, df["n_gyms_1km"] = _nearest_and_count(lat, lon, pois["gyms"], AMENITY_RADIUS_M)
-    df["commute_min"] = [
-        estimate_commute_minutes(d, s) for d, s in zip(df["dist_dtu_m"], df["nearest_stop_m"])
-    ]
-    return df, source
+
+    route_bits = []
+    if use_osm:
+        for mode in TRAVEL_MODES:
+            minutes, how = route_minutes(lat, lon, mode)
+            df[f"{mode}_min"] = minutes
+            route_bits.append(f"{mode}:{how}")
+    else:
+        for mode in TRAVEL_MODES:
+            df[f"{mode}_min"] = heuristic_minutes(df["dist_dtu_m"], mode)
+        route_bits.append("walk/bike/car:heuristic")
+
+    # Default ranking column. The UI overwrites this from the selected mode.
+    df["commute_min"] = df["bike_min"]
+    return df, source + " · " + ", ".join(route_bits)

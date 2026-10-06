@@ -4,6 +4,7 @@ Run:  streamlit run app.py
 """
 from __future__ import annotations
 
+import io
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,7 +14,8 @@ import pydeck as pdk
 import streamlit as st
 
 from generate_data import main as generate_listings
-from osm_features import DTU, add_features
+from live_listings import api_key_from_env, fetch_live_listings
+from osm_features import DTU, TRAVEL_MODES, add_features
 from recommender import CRITERIA, rank_listings, sensitivity
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -30,7 +32,12 @@ DEFAULTS = {
     "w_gyms": 2,
     "areas": [],
     "top_n": 5,
+    "commute_mode": "bike",
+    "use_live": True,
+    "sources": [],
 }
+
+MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car"}
 
 st.set_page_config(page_title="Student Accommodation Recommender", layout="wide")
 
@@ -56,11 +63,25 @@ def clear_feedback() -> None:
     st.session_state["rejected"] = set()
 
 
-@st.cache_data(show_spinner="Computing location features...")
-def load_data(use_osm: bool) -> tuple[pd.DataFrame, str]:
+def _synthetic_listings() -> pd.DataFrame:
     if not LISTINGS_CSV.exists():
         generate_listings()
-    return add_features(pd.read_csv(LISTINGS_CSV), use_osm=use_osm)
+    df = pd.read_csv(LISTINGS_CSV)
+    df["source"] = "synthetic"
+    df["url"] = ""
+    return df
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner="Fetching KKIK, s.dk and pks.dk via Firecrawl...")
+def load_live(api_key: str) -> tuple[str, str]:
+    frame, source = fetch_live_listings(api_key, force=True)
+    return frame.to_json(orient="records"), source
+
+
+@st.cache_data(show_spinner="Computing routes and nearby places...")
+def load_features(listings_json: str, use_osm: bool) -> tuple[str, str]:
+    frame, source = add_features(pd.read_json(io.StringIO(listings_json)), use_osm=use_osm)
+    return frame.to_json(orient="records"), source
 
 
 def log_feedback(listing_id: int, action: str) -> None:
@@ -99,10 +120,20 @@ def render_card(r: pd.Series) -> None:
         with left:
             badge = "  ·  Saved" if r["id"] in st.session_state["saved"] else ""
             st.markdown(f"**#{int(r['rank'])} · {r['title']}**{badge}")
+            source = r.get("source") or ""
             st.caption(
                 f"{r['address']} · {r['type']} · {r['room_size_m2']} m² · "
                 f"available {r['available_from']}"
+                + (f" · {source}" if source else "")
             )
+            walk_c, bike_c, car_c = st.columns(3)
+            active = st.session_state["commute_mode"]
+            for col, mode in zip((walk_c, bike_c, car_c), TRAVEL_MODES):
+                label = MODE_LABEL[mode] + (" · ranking" if mode == active else "")
+                col.metric(label, f"{r[f'{mode}_min']:.0f} min")
+            url = r.get("url")
+            if isinstance(url, str) and url.startswith("http"):
+                st.caption(f"[Open on {source}]({url})")
             st.write(r["explanation"])
         with mid:
             st.metric("Suitability", f"{r['score']:.0f} / 100")
@@ -132,21 +163,23 @@ def render_map(ranked: pd.DataFrame) -> None:
     )
     view = pdk.ViewState(latitude=float(m["lat"].mean()), longitude=float(m["lon"].mean()), zoom=10.5)
     tooltip = {"html": "<b>{title}</b><br/>Score: {score_r}<br/>Rent: {monthly_rent_dkk} DKK"
-                       "<br/>Commute: {commute_min} min"}
+                       "<br/>Walk: {walk_min} min · Bike: {bike_min} min · Car: {car_min} min"}
     st.pydeck_chart(pdk.Deck(layers=[listings_layer, dtu_layer], initial_view_state=view, tooltip=tooltip))
     st.caption("Blue = DTU. Listings: green = high score, red = low score.")
 
 
 def render_table(ranked: pd.DataFrame) -> None:
-    cols = ["rank", "title", "area", "type", "monthly_rent_dkk", "commute_min",
+    cols = ["rank", "title", "source", "area", "type", "monthly_rent_dkk",
+            "walk_min", "bike_min", "car_min",
             "nearest_stop_m", "n_supermarkets_1km", "n_gyms_1km", "score"]
     st.dataframe(
         ranked[cols], hide_index=True, width="stretch",
         column_config={
             "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f"),
-            "monthly_rent_dkk": "Rent (DKK)", "commute_min": "Commute (min)",
+            "monthly_rent_dkk": "Rent (DKK)",
+            "walk_min": "Walk (min)", "bike_min": "Bike (min)", "car_min": "Car (min)",
             "nearest_stop_m": "Nearest stop (m)", "n_supermarkets_1km": "Supermarkets ≤1 km",
-            "n_gyms_1km": "Gyms ≤1 km",
+            "n_gyms_1km": "Gyms ≤1 km", "source": "Source",
         },
     )
 
@@ -173,7 +206,8 @@ def render_compare(ranked: pd.DataFrame) -> None:
         {
             "Rank": sel["rank"], "Score": sel["score"].round(0).astype(int),
             "Rent (DKK/month)": sel["monthly_rent_dkk"], "Room size (m²)": sel["room_size_m2"],
-            "Type": sel["type"], "Area": sel["area"], "Commute (min)": sel["commute_min"],
+            "Type": sel["type"], "Area": sel["area"], "Source": sel["source"],
+            "Walk (min)": sel["walk_min"], "Bike (min)": sel["bike_min"], "Car (min)": sel["car_min"],
             "Distance to DTU (km)": (sel["dist_dtu_m"] / 1000).round(1),
             "Nearest stop (m)": sel["nearest_stop_m"].astype(int),
             "Supermarkets ≤1 km": sel["n_supermarkets_1km"], "Gyms ≤1 km": sel["n_gyms_1km"],
@@ -193,6 +227,33 @@ def render_sensitivity(weights: dict[str, float], filters: dict) -> None:
     st.dataframe(table, width="stretch")
 
 
+def load_frame(use_live: bool, api_key: str, use_osm: bool) -> tuple[pd.DataFrame, str, str]:
+    """Listings plus route features. Live scrape falls back to the synthetic set."""
+    if use_live and api_key:
+        try:
+            raw, listing_source = load_live(api_key)
+        except Exception as exc:
+            raw = _synthetic_listings().to_json(orient="records")
+            listing_source = f"Synthetic fallback · {exc}"
+    elif use_live:
+        try:
+            frame, listing_source = fetch_live_listings("", force=False)
+            raw = frame.to_json(orient="records")
+        except RuntimeError as exc:
+            raw = _synthetic_listings().to_json(orient="records")
+            listing_source = f"Synthetic fallback · {exc}"
+    else:
+        raw = _synthetic_listings().to_json(orient="records")
+        listing_source = "Synthetic listings"
+
+    featured_json, feature_source = load_features(raw, use_osm)
+    df = pd.read_json(io.StringIO(featured_json))
+    mode = st.session_state["commute_mode"]
+    df["commute_min"] = df[f"{mode}_min"]
+    df["commute_mode"] = mode
+    return df, listing_source, feature_source
+
+
 # --------------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------------
@@ -201,16 +262,41 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Your preferences")
-        use_osm = st.checkbox("Use OpenStreetMap data (Overpass)", value=True,
-                              help="If unavailable, synthetic POIs are used instead.")
-        df, source = load_data(use_osm)
+        st.subheader("Get to DTU")
+        st.radio(
+            "Mode used for ranking",
+            list(TRAVEL_MODES),
+            format_func=MODE_LABEL.get,
+            horizontal=True,
+            key="commute_mode",
+        )
+        st.checkbox(
+            "Live listings from KKIK, s.dk, pks.dk",
+            key="use_live",
+            help="Firecrawl scrapes those sites. Set FIRECRAWL_API_KEY, or paste a key below.",
+        )
+        if "firecrawl_key" not in st.session_state:
+            st.session_state["firecrawl_key"] = api_key_from_env()
+        st.text_input("Firecrawl API key", type="password", key="firecrawl_key")
+        if st.button("Refresh live listings", width="stretch"):
+            load_live.clear()
+            st.rerun()
+
+        use_osm = st.checkbox("Use OpenStreetMap data (Overpass + OSRM)", value=True,
+                              help="Walk, bike and car times come from OSRM. POIs come from Overpass.")
+        df, listing_source, feature_source = load_frame(
+            st.session_state["use_live"], st.session_state["firecrawl_key"], use_osm,
+        )
         st.session_state["df"] = df
-        st.caption(f"Location data: {source}")
+        st.caption(listing_source)
+        st.caption(feature_source)
 
         st.subheader("Hard constraints")
         st.slider("Max monthly rent (DKK)", 2000, 12000, step=100, key="max_rent")
-        st.slider("Max commute to DTU (min)", 10, 90, step=5, key="max_commute")
-        st.multiselect("Areas (empty = all)", sorted(df["area"].unique()), key="areas")
+        mode_label = MODE_LABEL[st.session_state["commute_mode"]]
+        st.slider(f"Max {mode_label.lower()} to DTU (min)", 10, 120, step=5, key="max_commute")
+        st.multiselect("Areas (empty = all)", sorted(df["area"].dropna().unique()), key="areas")
+        st.multiselect("Sources (empty = all)", sorted(df["source"].dropna().unique()), key="sources")
 
         st.subheader("Importance (0-10)")
         for c in CRITERIA:
@@ -233,22 +319,29 @@ def main() -> None:
         "max_rent": st.session_state["max_rent"],
         "max_commute": st.session_state["max_commute"],
         "areas": st.session_state["areas"] or None,
+        "sources": st.session_state["sources"] or None,
         "exclude_ids": set(st.session_state["rejected"]) or None,
     }
     ranked = rank_listings(df, weights, **filters)
 
     st.title("Student Accommodation Recommender")
-    st.caption("Personalised decision support for finding housing near DTU. "
-               "Listings in this prototype are synthetic.")
+    st.caption("Housing near DTU. Walk, bike and car times are on each card. "
+               "The sidebar mode is what the ranking and the time limit use.")
 
     if ranked.empty:
         st.warning("No listings match your constraints. Try raising the rent or commute limits.")
         return
 
+    mode = st.session_state["commute_mode"]
+    walk_m, bike_m, car_m = st.columns(3)
+    for col, name in zip((walk_m, bike_m, car_m), TRAVEL_MODES):
+        label = MODE_LABEL[name] + (" · ranking" if name == mode else "")
+        col.metric(label, f"{ranked[f'{name}_min'].median():.0f} min")
+
     c1, c2, c3 = st.columns(3)
     c1.metric("Matching listings", f"{len(ranked)} / {len(df)}")
     c2.metric("Median rent (matches)", f"{ranked['monthly_rent_dkk'].median():,.0f} DKK")
-    c3.metric("Median commute (matches)", f"{ranked['commute_min'].median():.0f} min")
+    c3.metric(f"Median {MODE_LABEL[mode].lower()} (matches)", f"{ranked['commute_min'].median():.0f} min")
 
     top = ranked.head(st.session_state["top_n"])
     st.subheader(f"Top {len(top)} recommendations")

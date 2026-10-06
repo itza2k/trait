@@ -83,7 +83,8 @@ def _strength_phrase(key: str, row: pd.Series, max_rent: float) -> str:
         base = f"rent {row['monthly_rent_dkk']:,.0f} DKK"
         return f"{base}, {pct:.0f}% below your budget" if pct >= 1 else f"{base}, within budget"
     if key == "commute":
-        return f"{row['commute_min']:.0f}-minute commute to DTU"
+        mode = str(row.get("commute_mode") or "bike")
+        return f"{row['commute_min']:.0f}-minute {mode} to DTU"
     if key == "transport":
         return f"public transport {row['nearest_stop_m']:.0f} m away"
     if key == "supermarkets":
@@ -122,6 +123,7 @@ def rank_listings(
     max_rent: float,
     max_commute: float,
     areas: list[str] | None = None,
+    sources: list[str] | None = None,
     exclude_ids: set[int] | None = None,
 ) -> pd.DataFrame:
     """Filter, score and rank listings; returns a DataFrame sorted best-first."""
@@ -131,6 +133,8 @@ def rank_listings(
     mask = (scored["monthly_rent_dkk"] <= max_rent) & (scored["commute_min"] <= max_commute)
     if areas:
         mask &= scored["area"].isin(areas)
+    if sources and "source" in scored.columns:
+        mask &= scored["source"].isin(sources)
     if exclude_ids:
         mask &= ~scored["id"].isin(exclude_ids)
 
