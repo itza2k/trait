@@ -38,6 +38,22 @@ DEFAULTS = {
 }
 
 MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car"}
+PLATFORM = {
+    "pks.dk": ("PKS", "blue"),
+    "s.dk": ("s.dk", "green"),
+    "kkik": ("KKIK", "violet"),
+    "synthetic": ("Synthetic", "gray"),
+}
+
+
+def platform_of(source) -> tuple[str, str]:
+    """Friendly rental-site name and badge color. Empty when unknown."""
+    if source is None or (isinstance(source, float) and pd.isna(source)):
+        return "", "gray"
+    key = str(source).strip()
+    if key.lower() in ("", "nan", "none"):
+        return "", "gray"
+    return PLATFORM.get(key.lower(), (key, "gray"))
 
 st.set_page_config(page_title="Student Accommodation Recommender", layout="wide")
 
@@ -73,8 +89,8 @@ def _synthetic_listings() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner="Fetching KKIK, s.dk and pks.dk via Firecrawl...")
-def load_live(api_key: str) -> tuple[str, str]:
-    frame, source = fetch_live_listings(api_key, force=True)
+def load_live(api_key: str, force: bool = False) -> tuple[str, str]:
+    frame, source = fetch_live_listings(api_key, force=force)
     return frame.to_json(orient="records"), source
 
 
@@ -118,13 +134,14 @@ def render_card(r: pd.Series) -> None:
     with st.container(border=True):
         left, mid, right = st.columns([5, 3, 2])
         with left:
-            badge = "  ·  Saved" if r["id"] in st.session_state["saved"] else ""
-            st.markdown(f"**#{int(r['rank'])} · {r['title']}**{badge}")
-            source = r.get("source") or ""
+            saved = "  ·  Saved" if r["id"] in st.session_state["saved"] else ""
+            name, color = platform_of(r.get("source"))
+            st.markdown(f"**#{int(r['rank'])} · {r['title']}**{saved}")
+            if name:
+                st.badge(name, color=color, help="Rental platform")
             st.caption(
                 f"{r['address']} · {r['type']} · {r['room_size_m2']} m² · "
                 f"available {r['available_from']}"
-                + (f" · {source}" if source else "")
             )
             walk_c, bike_c, car_c = st.columns(3)
             active = st.session_state["commute_mode"]
@@ -132,8 +149,8 @@ def render_card(r: pd.Series) -> None:
                 label = MODE_LABEL[mode] + (" · ranking" if mode == active else "")
                 col.metric(label, f"{r[f'{mode}_min']:.0f} min")
             url = r.get("url")
-            if isinstance(url, str) and url.startswith("http"):
-                st.caption(f"[Open on {source}]({url})")
+            if isinstance(url, str) and url.startswith("http") and name:
+                st.caption(f"[Open on {name}]({url})")
             st.write(r["explanation"])
         with mid:
             st.metric("Suitability", f"{r['score']:.0f} / 100")
@@ -152,6 +169,7 @@ def render_map(ranked: pd.DataFrame) -> None:
     m = ranked.copy()
     m["color"] = m["score"].apply(score_color)
     m["score_r"] = m["score"].round(0).astype(int)
+    m["platform"] = m["source"].map(lambda s: platform_of(s)[0])
     listings_layer = pdk.Layer(
         "ScatterplotLayer", m, get_position="[lon, lat]", get_fill_color="color",
         get_radius=160, pickable=True,
@@ -162,24 +180,27 @@ def render_map(ranked: pd.DataFrame) -> None:
         pickable=True,
     )
     view = pdk.ViewState(latitude=float(m["lat"].mean()), longitude=float(m["lon"].mean()), zoom=10.5)
-    tooltip = {"html": "<b>{title}</b><br/>Score: {score_r}<br/>Rent: {monthly_rent_dkk} DKK"
+    tooltip = {"html": "<b>{title}</b><br/>Platform: {platform}<br/>Score: {score_r}"
+                       "<br/>Rent: {monthly_rent_dkk} DKK"
                        "<br/>Walk: {walk_min} min · Bike: {bike_min} min · Car: {car_min} min"}
     st.pydeck_chart(pdk.Deck(layers=[listings_layer, dtu_layer], initial_view_state=view, tooltip=tooltip))
     st.caption("Blue = DTU. Listings: green = high score, red = low score.")
 
 
 def render_table(ranked: pd.DataFrame) -> None:
-    cols = ["rank", "title", "source", "area", "type", "monthly_rent_dkk",
+    cols = ["rank", "title", "platform", "area", "type", "monthly_rent_dkk",
             "walk_min", "bike_min", "car_min",
             "nearest_stop_m", "n_supermarkets_1km", "n_gyms_1km", "score"]
+    show = ranked.copy()
+    show["platform"] = show["source"].map(lambda s: platform_of(s)[0])
     st.dataframe(
-        ranked[cols], hide_index=True, width="stretch",
+        show[cols], hide_index=True, width="stretch",
         column_config={
             "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f"),
             "monthly_rent_dkk": "Rent (DKK)",
             "walk_min": "Walk (min)", "bike_min": "Bike (min)", "car_min": "Car (min)",
             "nearest_stop_m": "Nearest stop (m)", "n_supermarkets_1km": "Supermarkets ≤1 km",
-            "n_gyms_1km": "Gyms ≤1 km", "source": "Source",
+            "n_gyms_1km": "Gyms ≤1 km", "platform": "Platform",
         },
     )
 
@@ -206,7 +227,8 @@ def render_compare(ranked: pd.DataFrame) -> None:
         {
             "Rank": sel["rank"], "Score": sel["score"].round(0).astype(int),
             "Rent (DKK/month)": sel["monthly_rent_dkk"], "Room size (m²)": sel["room_size_m2"],
-            "Type": sel["type"], "Area": sel["area"], "Source": sel["source"],
+            "Type": sel["type"], "Area": sel["area"],
+            "Platform": sel["source"].map(lambda s: platform_of(s)[0]),
             "Walk (min)": sel["walk_min"], "Bike (min)": sel["bike_min"], "Car (min)": sel["car_min"],
             "Distance to DTU (km)": (sel["dist_dtu_m"] / 1000).round(1),
             "Nearest stop (m)": sel["nearest_stop_m"].astype(int),
@@ -227,11 +249,11 @@ def render_sensitivity(weights: dict[str, float], filters: dict) -> None:
     st.dataframe(table, width="stretch")
 
 
-def load_frame(use_live: bool, api_key: str, use_osm: bool) -> tuple[pd.DataFrame, str, str]:
+def load_frame(use_live: bool, api_key: str, use_osm: bool, force_live: bool = False) -> tuple[pd.DataFrame, str, str]:
     """Listings plus route features. Live scrape falls back to the synthetic set."""
     if use_live and api_key:
         try:
-            raw, listing_source = load_live(api_key)
+            raw, listing_source = load_live(api_key, force_live)
         except Exception as exc:
             raw = _synthetic_listings().to_json(orient="records")
             listing_source = f"Synthetic fallback · {exc}"
@@ -279,13 +301,15 @@ def main() -> None:
             st.session_state["firecrawl_key"] = api_key_from_env()
         st.text_input("Firecrawl API key", type="password", key="firecrawl_key")
         if st.button("Refresh live listings", width="stretch"):
+            st.session_state["force_live"] = True
             load_live.clear()
             st.rerun()
 
         use_osm = st.checkbox("Use OpenStreetMap data (Overpass + OSRM)", value=True,
                               help="Walk, bike and car times come from OSRM. POIs come from Overpass.")
+        force_live = st.session_state.pop("force_live", False)
         df, listing_source, feature_source = load_frame(
-            st.session_state["use_live"], st.session_state["firecrawl_key"], use_osm,
+            st.session_state["use_live"], st.session_state["firecrawl_key"], use_osm, force_live,
         )
         st.session_state["df"] = df
         st.caption(listing_source)
@@ -296,7 +320,12 @@ def main() -> None:
         mode_label = MODE_LABEL[st.session_state["commute_mode"]]
         st.slider(f"Max {mode_label.lower()} to DTU (min)", 10, 120, step=5, key="max_commute")
         st.multiselect("Areas (empty = all)", sorted(df["area"].dropna().unique()), key="areas")
-        st.multiselect("Sources (empty = all)", sorted(df["source"].dropna().unique()), key="sources")
+        st.multiselect(
+            "Platforms (empty = all)",
+            sorted(df["source"].dropna().unique()),
+            format_func=lambda s: platform_of(s)[0],
+            key="sources",
+        )
 
         st.subheader("Importance (0-10)")
         for c in CRITERIA:
@@ -312,7 +341,10 @@ def main() -> None:
         if st.session_state["saved"]:
             with st.expander("Saved listings"):
                 for _, r in df[df["id"].isin(st.session_state["saved"])].iterrows():
-                    st.write(f"{r['title']} - {r['monthly_rent_dkk']:,} DKK")
+                    st.write(
+                        f"{r['title']} · {platform_of(r.get('source'))[0]}"
+                        f" · {r['monthly_rent_dkk']:,} DKK"
+                    )
 
     weights = {c.key: st.session_state[f"w_{c.key}"] for c in CRITERIA}
     filters = {

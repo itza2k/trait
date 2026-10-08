@@ -1,5 +1,8 @@
 """Parser checks for Firecrawl markdown. No network."""
 from live_listings import (
+    clean_address,
+    clean_title,
+    merge_rows,
     parse_dkk,
     parse_kkik_detail,
     parse_kkik_index,
@@ -7,6 +10,7 @@ from live_listings import (
     parse_pks_index,
     parse_sdk_building,
     parse_sdk_search,
+    place_queries,
 )
 
 PKS_INDEX = """
@@ -104,6 +108,65 @@ def test_sdk():
     assert row["monthly_rent_dkk"] == 2209
     assert row["room_size_m2"] == 29
     assert row["area"] == "Kongens Lyngby"
+    glued = parse_sdk_building(
+        "NameFortunen NordBuild year2022MunicipalityLyngby-Taarbæk\n\n"
+        "1-room tenancies 20 m2, 4100 kr.\n\n"
+        "| [Akademivej 1E 5. 4, 2800 Lyngby](https://mit.s.dk/studiebolig/tenancy/1/) |",
+        "https://mit.s.dk/studiebolig/building/353909/",
+    )
+    assert glued["title"] == "Fortunen Nord"
+    assert glued["address"] == "Akademivej 1E, 2800 Lyngby"
+    assert glued["monthly_rent_dkk"] == 4100
+    deposit = parse_sdk_building(
+        "NameFortunen NordMunicipalityLyngby-Taarbæk\n\n"
+        "indskud på ca. 30.000 kr.\n\n"
+        "1-room tenancies 49-50 m2, 4960-6109 kr.\n\n"
+        "| [Akademivej 1E 5. 4, 2800 Lyngby](https://mit.s.dk/studiebolig/tenancy/1/) |",
+        "https://mit.s.dk/studiebolig/building/353909/",
+    )
+    assert deposit["monthly_rent_dkk"] == 4960
+
+
+def test_merge_keeps_sources_missing_from_a_later_scrape():
+    previous = [
+        {"url": "https://pks.dk/a", "source": "pks.dk", "title": "PKS"},
+        {"url": "https://mit.s.dk/studiebolig/building/170/", "source": "s.dk", "title": "Højhuset"},
+    ]
+    fresh = [{"url": "https://pks.dk/a", "source": "pks.dk", "title": "PKS new"}]
+    merged = {row["url"]: row["title"] for row in merge_rows(previous, fresh)}
+    assert merged["https://pks.dk/a"] == "PKS new"
+    assert merged["https://mit.s.dk/studiebolig/building/170/"] == "Højhuset"
+
+
+def test_place_queries_drop_dorm_name_and_unit():
+    assert clean_title("Fortunen NordBuild year2022") == "Fortunen Nord"
+    assert clean_address("Haraldslundvej 38, vær. 99, 2800 Kgs. Lyngby") == (
+        "Haraldslundvej 38, 2800 Kgs. Lyngby"
+    )
+    assert clean_address(
+        "Rævehøjvej 36, ved kollegiets hovedindgang, 2800 Kgs. Lyngby"
+    ) == "Rævehøjvej 36, 2800 Kgs. Lyngby"
+    assert clean_address("Lundtoftegårdsvej 5 7 746, 2800 Kongens Lyngby") == (
+        "Lundtoftegårdsvej 5, 2800 Kongens Lyngby"
+    )
+    assert clean_address("Sømoseparken 80 st. vær. 33, 2750 Ballerup") == (
+        "Sømoseparken 80, 2750 Ballerup"
+    )
+    assert clean_address("Kollegiebakken 9, 2800 Kgs. Lyngby") == (
+        "Kollegiebakken 9, 2800 Kgs. Lyngby"
+    )
+    queries = place_queries(
+        "Kampsax Kollegiet",
+        "Kollegiebakken 9, 2800 Kgs. Lyngby",
+        "Kgs. Lyngby",
+    )
+    assert queries[0] == "Kollegiebakken 9, 2800 Kgs. Lyngby, Denmark"
+    cph = place_queries(
+        "Signalhuset",
+        "Arne Jacobsens Allé 11B, 2300 København S",
+        "København S",
+    )
+    assert "Arne Jacobsens Allé 11B, 2300 København, Denmark" in cph
 
 
 if __name__ == "__main__":
@@ -111,4 +174,6 @@ if __name__ == "__main__":
     test_pks()
     test_kkik()
     test_sdk()
+    test_place_queries_drop_dorm_name_and_unit()
+    test_merge_keeps_sources_missing_from_a_later_scrape()
     print("ok")
