@@ -11,14 +11,17 @@ Firecrawl scrape API, geocodes the addresses, and caches the result for 6 hours.
 Without a key it keeps the last cache, or falls back to synthetic listings.
 The first live fetch follows detail pages, so it takes a few minutes.
 
-Commute: the sidebar mode (walk, bike, car) is what ranking and the time limit
-use. Each card shows all three. Times come from the public OSRM server, with a
-speed heuristic if that request fails.
+Ranking algorithm: weighted sum. Its factor weights are editable in the sidebar.
+Commute is one factor: walk, bike, car or transit picks which time that factor
+and the time limit use. Each card shows all four. Walk, bike and car times come from
+the public OSRM server. Transit times come from the Rejseplanen trip API
+(set REJSEPLANEN_ACCESS_ID, or paste the accessId in the sidebar); departure
+is 08:00 on the next weekday. A speed heuristic fills in if a request fails.
 
 Files:
 - generate_data.py: creates mock listings (data/listings.csv)
 - live_listings.py: Firecrawl fetch and page parsers for pks.dk, s.dk, KKIK
-- osm_features.py: OpenStreetMap POIs, OSRM walk/bike/car times, offline fallback
+- osm_features.py: OpenStreetMap POIs, OSRM walk/bike/car times, Rejseplanen transit times, offline fallback
 - recommender.py: constraints, normalisation, weighted score, explanations, sensitivity
 - app.py: Streamlit UI; Save/Reject actions are logged to data/feedback.csv
 

@@ -8,6 +8,7 @@ import io
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 import pandas as pd
 import pydeck as pdk
@@ -15,7 +16,7 @@ import streamlit as st
 
 from generate_data import main as generate_listings
 from live_listings import api_key_from_env, fetch_live_listings
-from osm_features import DTU, TRAVEL_MODES, add_features
+from osm_features import DTU, TRAVEL_MODES, access_id_from_env, add_features
 from recommender import CRITERIA, rank_listings, sensitivity
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -33,11 +34,15 @@ DEFAULTS = {
     "areas": [],
     "top_n": 5,
     "commute_mode": "bike",
+    "algorithm": "weighted",
     "use_live": True,
     "sources": [],
 }
 
-MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car"}
+MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car", "transit": "Transit"}
+_MAPS_TRAVEL = {"walk": "walking", "bike": "bicycling", "car": "driving", "transit": "transit"}
+ALGORITHMS = ("weighted",)
+ALGO_LABEL = {"weighted": "Weighted sum"}
 PLATFORM = {
     "pks.dk": ("PKS", "blue"),
     "s.dk": ("s.dk", "green"),
@@ -95,8 +100,12 @@ def load_live(api_key: str, force: bool = False) -> tuple[str, str]:
 
 
 @st.cache_data(show_spinner="Computing routes and nearby places...")
-def load_features(listings_json: str, use_osm: bool) -> tuple[str, str]:
-    frame, source = add_features(pd.read_json(io.StringIO(listings_json)), use_osm=use_osm)
+def load_features(listings_json: str, use_osm: bool, access_id: str) -> tuple[str, str]:
+    frame, source = add_features(
+        pd.read_json(io.StringIO(listings_json)),
+        use_osm=use_osm,
+        access_id=access_id,
+    )
     return frame.to_json(orient="records"), source
 
 
@@ -130,6 +139,16 @@ def score_color(score: float) -> list[int]:
     return [int(220 * (1 - t)), int(40 + 150 * t), 70, 210]
 
 
+def maps_directions_url(lat, lon, mode: str) -> str:
+    """Google Maps directions to this listing. Origin is the user's location."""
+    query = urlencode({
+        "api": "1",
+        "destination": f"{float(lat):.6f},{float(lon):.6f}",
+        "travelmode": _MAPS_TRAVEL.get(mode, "transit"),
+    })
+    return f"https://www.google.com/maps/dir/?{query}"
+
+
 def render_card(r: pd.Series) -> None:
     with st.container(border=True):
         left, mid, right = st.columns([5, 3, 2])
@@ -143,10 +162,10 @@ def render_card(r: pd.Series) -> None:
                 f"{r['address']} · {r['type']} · {r['room_size_m2']} m² · "
                 f"available {r['available_from']}"
             )
-            walk_c, bike_c, car_c = st.columns(3)
+            mode_cols = st.columns(len(TRAVEL_MODES))
             active = st.session_state["commute_mode"]
-            for col, mode in zip((walk_c, bike_c, car_c), TRAVEL_MODES):
-                label = MODE_LABEL[mode] + (" · ranking" if mode == active else "")
+            for col, mode in zip(mode_cols, TRAVEL_MODES):
+                label = MODE_LABEL[mode] + (" · commute" if mode == active else "")
                 col.metric(label, f"{r[f'{mode}_min']:.0f} min")
             url = r.get("url")
             if isinstance(url, str) and url.startswith("http") and name:
@@ -163,6 +182,13 @@ def render_card(r: pd.Series) -> None:
                       args=(int(r["id"]), "save"), width="stretch")
             st.button("Reject", key=f"reject_{r['id']}", on_click=log_feedback,
                       args=(int(r["id"]), "reject"), width="stretch")
+            if pd.notna(r.get("lat")) and pd.notna(r.get("lon")):
+                st.link_button(
+                    "Google Maps",
+                    maps_directions_url(r["lat"], r["lon"], st.session_state["commute_mode"]),
+                    width="stretch",
+                    help="Directions to this listing. Travel mode follows the commute factor.",
+                )
 
 
 def render_map(ranked: pd.DataFrame) -> None:
@@ -172,24 +198,37 @@ def render_map(ranked: pd.DataFrame) -> None:
     m["platform"] = m["source"].map(lambda s: platform_of(s)[0])
     listings_layer = pdk.Layer(
         "ScatterplotLayer", m, get_position="[lon, lat]", get_fill_color="color",
-        get_radius=160, pickable=True,
+        get_radius=40, radius_min_pixels=3, radius_max_pixels=8, pickable=True,
     )
+    dtu = pd.DataFrame([{"lat": DTU[0], "lon": DTU[1], "title": "DTU"}])
     dtu_layer = pdk.Layer(
-        "ScatterplotLayer", pd.DataFrame([{"lat": DTU[0], "lon": DTU[1], "name": "DTU"}]),
-        get_position="[lon, lat]", get_fill_color=[30, 90, 220, 255], get_radius=260,
-        pickable=True,
+        "ScatterplotLayer", dtu, get_position="[lon, lat]",
+        get_fill_color=[30, 90, 220, 255], get_radius=50,
+        radius_min_pixels=4, radius_max_pixels=10, pickable=True,
+    )
+    labels = pd.concat([m[["lon", "lat", "title"]], dtu], ignore_index=True)
+    label_layer = pdk.Layer(
+        "TextLayer", labels, get_position="[lon, lat]", get_text="title",
+        get_size=12, get_color=[255, 255, 255, 230],
+        get_alignment_baseline="'bottom'", get_text_anchor="'middle'",
+        get_pixel_offset=[0, -10],
+        background=True, get_background_color=[0, 0, 0, 160], background_padding=[3, 1],
     )
     view = pdk.ViewState(latitude=float(m["lat"].mean()), longitude=float(m["lon"].mean()), zoom=10.5)
+    times = " · ".join(f"{MODE_LABEL[mode]}: {{{mode}_min}} min" for mode in TRAVEL_MODES)
     tooltip = {"html": "<b>{title}</b><br/>Platform: {platform}<br/>Score: {score_r}"
                        "<br/>Rent: {monthly_rent_dkk} DKK"
-                       "<br/>Walk: {walk_min} min · Bike: {bike_min} min · Car: {car_min} min"}
-    st.pydeck_chart(pdk.Deck(layers=[listings_layer, dtu_layer], initial_view_state=view, tooltip=tooltip))
+                       f"<br/>{times}"}
+    st.pydeck_chart(pdk.Deck(
+        layers=[listings_layer, dtu_layer, label_layer],
+        initial_view_state=view, tooltip=tooltip,
+    ))
     st.caption("Blue = DTU. Listings: green = high score, red = low score.")
 
 
 def render_table(ranked: pd.DataFrame) -> None:
     cols = ["rank", "title", "platform", "area", "type", "monthly_rent_dkk",
-            "walk_min", "bike_min", "car_min",
+            *[f"{mode}_min" for mode in TRAVEL_MODES],
             "nearest_stop_m", "n_supermarkets_1km", "n_gyms_1km", "score"]
     show = ranked.copy()
     show["platform"] = show["source"].map(lambda s: platform_of(s)[0])
@@ -198,7 +237,7 @@ def render_table(ranked: pd.DataFrame) -> None:
         column_config={
             "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f"),
             "monthly_rent_dkk": "Rent (DKK)",
-            "walk_min": "Walk (min)", "bike_min": "Bike (min)", "car_min": "Car (min)",
+            **{f"{mode}_min": f"{MODE_LABEL[mode]} (min)" for mode in TRAVEL_MODES},
             "nearest_stop_m": "Nearest stop (m)", "n_supermarkets_1km": "Supermarkets ≤1 km",
             "n_gyms_1km": "Gyms ≤1 km", "platform": "Platform",
         },
@@ -229,7 +268,7 @@ def render_compare(ranked: pd.DataFrame) -> None:
             "Rent (DKK/month)": sel["monthly_rent_dkk"], "Room size (m²)": sel["room_size_m2"],
             "Type": sel["type"], "Area": sel["area"],
             "Platform": sel["source"].map(lambda s: platform_of(s)[0]),
-            "Walk (min)": sel["walk_min"], "Bike (min)": sel["bike_min"], "Car (min)": sel["car_min"],
+            **{f"{MODE_LABEL[mode]} (min)": sel[f"{mode}_min"] for mode in TRAVEL_MODES},
             "Distance to DTU (km)": (sel["dist_dtu_m"] / 1000).round(1),
             "Nearest stop (m)": sel["nearest_stop_m"].astype(int),
             "Supermarkets ≤1 km": sel["n_supermarkets_1km"], "Gyms ≤1 km": sel["n_gyms_1km"],
@@ -249,7 +288,13 @@ def render_sensitivity(weights: dict[str, float], filters: dict) -> None:
     st.dataframe(table, width="stretch")
 
 
-def load_frame(use_live: bool, api_key: str, use_osm: bool, force_live: bool = False) -> tuple[pd.DataFrame, str, str]:
+def load_frame(
+    use_live: bool,
+    api_key: str,
+    use_osm: bool,
+    access_id: str,
+    force_live: bool = False,
+) -> tuple[pd.DataFrame, str, str]:
     """Listings plus route features. Live scrape falls back to the synthetic set."""
     if use_live and api_key:
         try:
@@ -268,7 +313,7 @@ def load_frame(use_live: bool, api_key: str, use_osm: bool, force_live: bool = F
         raw = _synthetic_listings().to_json(orient="records")
         listing_source = "Synthetic listings"
 
-    featured_json, feature_source = load_features(raw, use_osm)
+    featured_json, feature_source = load_features(raw, use_osm, access_id)
     df = pd.read_json(io.StringIO(featured_json))
     mode = st.session_state["commute_mode"]
     df["commute_min"] = df[f"{mode}_min"]
@@ -284,14 +329,15 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Your preferences")
-        st.subheader("Get to DTU")
+        st.subheader("Algorithm")
         st.radio(
-            "Mode used for ranking",
-            list(TRAVEL_MODES),
-            format_func=MODE_LABEL.get,
-            horizontal=True,
-            key="commute_mode",
+            "Ranking algorithm",
+            list(ALGORITHMS),
+            format_func=ALGO_LABEL.get,
+            key="algorithm",
+            help="Weighted sum uses the factors below. Each weight is editable.",
         )
+        st.subheader("Get to DTU")
         st.checkbox(
             "Live listings from KKIK, s.dk, pks.dk",
             key="use_live",
@@ -300,20 +346,49 @@ def main() -> None:
         if "firecrawl_key" not in st.session_state:
             st.session_state["firecrawl_key"] = api_key_from_env()
         st.text_input("Firecrawl API key", type="password", key="firecrawl_key")
+        if "rejseplanen_key" not in st.session_state:
+            st.session_state["rejseplanen_key"] = access_id_from_env()
+        st.text_input(
+            "Rejseplanen accessId",
+            type="password",
+            key="rejseplanen_key",
+            help="Trip search from each listing to DTU, departing 08:00 on the next weekday. "
+                 "Set REJSEPLANEN_ACCESS_ID, or paste the accessId from labs.rejseplanen.dk.",
+        )
         if st.button("Refresh live listings", width="stretch"):
             st.session_state["force_live"] = True
             load_live.clear()
             st.rerun()
 
-        use_osm = st.checkbox("Use OpenStreetMap data (Overpass + OSRM)", value=True,
-                              help="Walk, bike and car times come from OSRM. POIs come from Overpass.")
+        use_osm = st.checkbox("Use live route data (OSRM + Rejseplanen)", value=True,
+                              help="Walk, bike and car times come from OSRM. "
+                                   "Transit times come from Rejseplanen when an accessId is set. "
+                                   "POIs come from Overpass.")
         force_live = st.session_state.pop("force_live", False)
         df, listing_source, feature_source = load_frame(
-            st.session_state["use_live"], st.session_state["firecrawl_key"], use_osm, force_live,
+            st.session_state["use_live"],
+            st.session_state["firecrawl_key"],
+            use_osm,
+            st.session_state["rejseplanen_key"],
+            force_live,
         )
         st.session_state["df"] = df
         st.caption(listing_source)
         st.caption(feature_source)
+
+        st.subheader("Factors")
+        st.radio(
+            "Commute",
+            list(TRAVEL_MODES),
+            format_func=MODE_LABEL.get,
+            horizontal=True,
+            key="commute_mode",
+            help="Which travel time the commute factor and the time limit use.",
+        )
+        if st.session_state["algorithm"] == "weighted":
+            st.caption("Weights for weighted sum (0-10). Edit any of them.")
+            for c in CRITERIA:
+                st.slider(c.label, 0, 10, key=f"w_{c.key}")
 
         st.subheader("Hard constraints")
         st.slider("Max monthly rent (DKK)", 2000, 12000, step=100, key="max_rent")
@@ -326,10 +401,6 @@ def main() -> None:
             format_func=lambda s: platform_of(s)[0],
             key="sources",
         )
-
-        st.subheader("Importance (0-10)")
-        for c in CRITERIA:
-            st.slider(c.label, 0, 10, key=f"w_{c.key}")
 
         st.slider("Shortlist size", 3, 10, key="top_n")
         st.button("Reset preferences", on_click=reset_controls, width="stretch")
@@ -357,23 +428,37 @@ def main() -> None:
     ranked = rank_listings(df, weights, **filters)
 
     st.title("Student Accommodation Recommender")
-    st.caption("Housing near DTU. Walk, bike and car times are on each card. "
-               "The sidebar mode is what the ranking and the time limit use.")
+    st.caption("Housing near DTU. Walk, bike, car and transit times are on each card. "
+               "Ranking uses the selected algorithm. Commute is one factor: "
+               "the sidebar choice picks which time that factor and the time limit use.")
 
     if ranked.empty:
         st.warning("No listings match your constraints. Try raising the rent or commute limits.")
         return
 
     mode = st.session_state["commute_mode"]
-    walk_m, bike_m, car_m = st.columns(3)
-    for col, name in zip((walk_m, bike_m, car_m), TRAVEL_MODES):
-        label = MODE_LABEL[name] + (" · ranking" if name == mode else "")
-        col.metric(label, f"{ranked[f'{name}_min'].median():.0f} min")
+    mode_metrics = st.columns(len(TRAVEL_MODES))
+    for col, name in zip(mode_metrics, TRAVEL_MODES):
+        label = f"Median {MODE_LABEL[name].lower()}"
+        if name == mode:
+            label += " · commute factor"
+        col.metric(
+            label,
+            f"{ranked[f'{name}_min'].median():.0f} min",
+            help="Median over listings that pass the current filters. A single room is shown on its card.",
+        )
+    st.caption(
+        f"Median to DTU among the {len(ranked)} listings that pass your filters, not the time of one room."
+    )
 
     c1, c2, c3 = st.columns(3)
-    c1.metric("Matching listings", f"{len(ranked)} / {len(df)}")
+    c1.metric("Matching listings", f"{len(ranked)} / {len(df)}", help="Passed filters / all loaded listings.")
     c2.metric("Median rent (matches)", f"{ranked['monthly_rent_dkk'].median():,.0f} DKK")
-    c3.metric(f"Median {MODE_LABEL[mode].lower()} (matches)", f"{ranked['commute_min'].median():.0f} min")
+    c3.metric(
+        f"Commute factor median ({MODE_LABEL[mode].lower()})",
+        f"{ranked['commute_min'].median():.0f} min",
+        help="Same number as the commute-factor median above.",
+    )
 
     top = ranked.head(st.session_state["top_n"])
     st.subheader(f"Top {len(top)} recommendations")
