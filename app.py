@@ -15,6 +15,8 @@ import pydeck as pdk
 import streamlit as st
 
 from generate_data import main as generate_listings
+from google_ratings import api_key_from_env as google_key_from_env
+from google_ratings import attach_google_ratings
 from live_listings import api_key_from_env, fetch_live_listings
 from osm_features import DTU, TRAVEL_MODES, access_id_from_env, add_features
 from recommender import CRITERIA, rank_listings, sensitivity
@@ -31,6 +33,7 @@ DEFAULTS = {
     "w_transport": 5,
     "w_supermarkets": 4,
     "w_gyms": 2,
+    "w_google": 3,
     "areas": [],
     "top_n": 5,
     "commute_mode": "bike",
@@ -100,13 +103,16 @@ def load_live(api_key: str, force: bool = False) -> tuple[str, str]:
 
 
 @st.cache_data(show_spinner="Computing routes and nearby places...")
-def load_features(listings_json: str, use_osm: bool, access_id: str) -> tuple[str, str]:
+def load_features(
+    listings_json: str, use_osm: bool, access_id: str, google_key: str,
+) -> tuple[str, str]:
     frame, source = add_features(
         pd.read_json(io.StringIO(listings_json)),
         use_osm=use_osm,
         access_id=access_id,
     )
-    return frame.to_json(orient="records"), source
+    frame, google_source = attach_google_ratings(frame, google_key)
+    return frame.to_json(orient="records"), source + " · " + google_source
 
 
 def log_feedback(listing_id: int, action: str) -> None:
@@ -173,9 +179,14 @@ def render_card(r: pd.Series) -> None:
             st.write(r["explanation"])
         with mid:
             st.metric("Suitability", f"{r['score']:.0f} / 100")
+            if r.get("google_rating_missing"):
+                google = "Google rating: —"
+            else:
+                google = f"Google {r['google_rating']:.1f} ({int(r['google_rating_n'])} reviews)"
             st.write(
                 f"**{r['monthly_rent_dkk']:,.0f} DKK**/month  \n"
-                f"{r['commute_min']:.0f} min to DTU · {r['dist_dtu_m'] / 1000:.1f} km"
+                f"{r['commute_min']:.0f} min to DTU · {r['dist_dtu_m'] / 1000:.1f} km  \n"
+                f"{google}"
             )
         with right:
             st.button("Save", key=f"save_{r['id']}", on_click=log_feedback,
@@ -229,7 +240,8 @@ def render_map(ranked: pd.DataFrame) -> None:
 def render_table(ranked: pd.DataFrame) -> None:
     cols = ["rank", "title", "platform", "area", "type", "monthly_rent_dkk",
             *[f"{mode}_min" for mode in TRAVEL_MODES],
-            "nearest_stop_m", "n_supermarkets_1km", "n_gyms_1km", "score"]
+            "nearest_stop_m", "n_supermarkets_1km", "n_gyms_1km",
+            "google_rating", "google_rating_n", "google_rating_missing", "score"]
     show = ranked.copy()
     show["platform"] = show["source"].map(lambda s: platform_of(s)[0])
     st.dataframe(
@@ -240,6 +252,9 @@ def render_table(ranked: pd.DataFrame) -> None:
             **{f"{mode}_min": f"{MODE_LABEL[mode]} (min)" for mode in TRAVEL_MODES},
             "nearest_stop_m": "Nearest stop (m)", "n_supermarkets_1km": "Supermarkets ≤1 km",
             "n_gyms_1km": "Gyms ≤1 km", "platform": "Platform",
+            "google_rating": "Google rating",
+            "google_rating_n": "Google reviews",
+            "google_rating_missing": "Google rating missing",
         },
     )
 
@@ -272,6 +287,9 @@ def render_compare(ranked: pd.DataFrame) -> None:
             "Distance to DTU (km)": (sel["dist_dtu_m"] / 1000).round(1),
             "Nearest stop (m)": sel["nearest_stop_m"].astype(int),
             "Supermarkets ≤1 km": sel["n_supermarkets_1km"], "Gyms ≤1 km": sel["n_gyms_1km"],
+            "Google rating": sel["google_rating"],
+            "Google reviews": sel["google_rating_n"],
+            "Google rating missing": sel["google_rating_missing"],
         }
     ).T
     table.columns = [titles[i] for i in table.columns]
@@ -293,6 +311,7 @@ def load_frame(
     api_key: str,
     use_osm: bool,
     access_id: str,
+    google_key: str,
     force_live: bool = False,
 ) -> tuple[pd.DataFrame, str, str]:
     """Listings plus route features. Live scrape falls back to the synthetic set."""
@@ -313,7 +332,7 @@ def load_frame(
         raw = _synthetic_listings().to_json(orient="records")
         listing_source = "Synthetic listings"
 
-    featured_json, feature_source = load_features(raw, use_osm, access_id)
+    featured_json, feature_source = load_features(raw, use_osm, access_id, google_key)
     df = pd.read_json(io.StringIO(featured_json))
     mode = st.session_state["commute_mode"]
     df["commute_min"] = df[f"{mode}_min"]
@@ -355,6 +374,15 @@ def main() -> None:
             help="Trip search from each listing to DTU, departing 08:00 on the next weekday. "
                  "Set REJSEPLANEN_ACCESS_ID, or paste the accessId from labs.rejseplanen.dk.",
         )
+        if "google_key" not in st.session_state:
+            st.session_state["google_key"] = google_key_from_env()
+        st.text_input(
+            "Google Maps API key",
+            type="password",
+            key="google_key",
+            help="Places API (New) text search for each listing's star rating and review count. "
+                 "Set GOOGLE_MAPS_API_KEY, or paste a key here. Enable billing on the key.",
+        )
         if st.button("Refresh live listings", width="stretch"):
             st.session_state["force_live"] = True
             load_live.clear()
@@ -370,6 +398,7 @@ def main() -> None:
             st.session_state["firecrawl_key"],
             use_osm,
             st.session_state["rejseplanen_key"],
+            st.session_state["google_key"],
             force_live,
         )
         st.session_state["df"] = df

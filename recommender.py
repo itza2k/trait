@@ -28,6 +28,7 @@ CRITERIA: tuple[Criterion, ...] = (
     Criterion("transport", "Public transport access", "nearest_stop_m", False),
     Criterion("supermarkets", "Supermarkets nearby", "n_supermarkets_1km", True),
     Criterion("gyms", "Gyms nearby", "n_gyms_1km", True),
+    Criterion("google", "Google rating", "google_rating", True),
 )
 
 WEAK_LABELS = {
@@ -36,6 +37,7 @@ WEAK_LABELS = {
     "transport": "public transport distance",
     "supermarkets": "supermarket access",
     "gyms": "gym access",
+    "google": "Google rating",
 }
 
 
@@ -59,8 +61,14 @@ def add_normalised(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     for c in CRITERIA:
         col = out[c.column].astype(float)
-        lo, hi = col.min(), col.max()
-        scaled = (col - lo) / (hi - lo) if hi > lo else pd.Series(1.0, index=out.index)
+        known = col.dropna()
+        if known.empty:
+            scaled = pd.Series(0.5, index=out.index)
+        elif known.max() == known.min():
+            scaled = pd.Series(1.0, index=out.index)
+        else:
+            scaled = (col - known.min()) / (known.max() - known.min())
+        scaled = scaled.fillna(0.5)
         out[f"norm_{c.key}"] = scaled if c.higher_is_better else 1 - scaled
     return out
 
@@ -87,6 +95,10 @@ def _strength_phrase(key: str, row: pd.Series, max_rent: float) -> str:
         return f"{row['commute_min']:.0f}-minute {mode} to DTU"
     if key == "transport":
         return f"public transport {row['nearest_stop_m']:.0f} m away"
+    if key == "google":
+        if row.get("google_rating_missing"):
+            return "no Google rating"
+        return f"Google rating {row['google_rating']:.1f} from {int(row['google_rating_n'])} reviews"
     if key == "supermarkets":
         n = int(row["n_supermarkets_1km"])
         return f"{n} supermarket{'s' if n != 1 else ''} within 1 km"
