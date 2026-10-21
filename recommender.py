@@ -10,6 +10,9 @@ keeping the same inputs and outputs.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
+import json
+from math import isfinite
 
 import pandas as pd
 
@@ -37,6 +40,18 @@ WEAK_LABELS = {
     "supermarkets": "supermarket access",
     "gyms": "gym access",
 }
+
+MODEL_FEATURES = (
+    "monthly_rent_dkk",
+    "room_size_m2",
+    "commute_min",
+    "dist_dtu_m",
+    "nearest_stop_m",
+    "n_supermarkets_1km",
+    "n_gyms_1km",
+)
+MIN_FEEDBACK_EXAMPLES = 10
+MIN_FEEDBACK_PER_CLASS = 4
 
 
 # --------------------------------------------------------------------------
@@ -74,6 +89,94 @@ def score_listings(df_norm: pd.DataFrame, w: dict[str, float]) -> pd.DataFrame:
     return out
 
 
+def _feature_rows(df: pd.DataFrame) -> tuple[tuple[float, ...], ...]:
+    rows = []
+    for values in df[list(MODEL_FEATURES)].itertuples(index=False, name=None):
+        row = []
+        for value in values:
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                number = 0.0
+            row.append(number if isfinite(number) else 0.0)
+        rows.append(tuple(row))
+    return tuple(rows)
+
+
+def _training_examples(feedback: pd.DataFrame | None) -> tuple[
+    tuple[tuple[float, ...], ...], tuple[int, ...]
+]:
+    if feedback is None or not {"action", "feature_snapshot"}.issubset(feedback.columns):
+        return (), ()
+
+    latest: dict[tuple[str, str], tuple[tuple[float, ...], int]] = {}
+    for _, record in feedback.iterrows():
+        action = str(record.get("action", "")).lower()
+        if action not in {"save", "reject"}:
+            continue
+        try:
+            snapshot = json.loads(record["feature_snapshot"])
+            row = tuple(float(snapshot[column]) for column in MODEL_FEATURES)
+        except (TypeError, ValueError, KeyError, json.JSONDecodeError):
+            continue
+        if not all(isfinite(value) for value in row):
+            continue
+        user_id = str(record.get("user_id", ""))
+        listing_key = str(record.get("listing_key", record.get("listing_id", "")))
+        latest[(user_id, listing_key)] = (row, int(action == "save"))
+
+    examples = tuple(latest.values())
+    return tuple(row for row, _ in examples), tuple(label for _, label in examples)
+
+
+@lru_cache(maxsize=8)
+def _fit_xgboost(
+    rows: tuple[tuple[float, ...], ...], labels: tuple[int, ...]
+):
+    import xgboost as xgb
+
+    training = xgb.DMatrix(rows, label=labels)
+    return xgb.train(
+        {
+            "objective": "binary:logistic",
+            "eval_metric": "logloss",
+            "max_depth": 2,
+            "eta": 0.05,
+            "min_child_weight": 2,
+            "lambda": 4,
+            "nthread": 1,
+            "seed": 42,
+            "verbosity": 0,
+        },
+        training,
+        num_boost_round=80,
+    )
+
+
+def _learned_scores(
+    df: pd.DataFrame, feedback: pd.DataFrame | None
+) -> tuple[tuple[float, ...] | None, str]:
+    rows, labels = _training_examples(feedback)
+    saved = sum(labels)
+    rejected = len(labels) - saved
+    if len(labels) < MIN_FEEDBACK_EXAMPLES or min(saved, rejected) < MIN_FEEDBACK_PER_CLASS:
+        return None, (
+            f"Using weighted ranking: XGBoost has {len(labels)}/{MIN_FEEDBACK_EXAMPLES} "
+            f"feedback examples ({saved} saves, {rejected} rejects); it needs "
+            f"at least {MIN_FEEDBACK_PER_CLASS} of each."
+        )
+
+    try:
+        model = _fit_xgboost(rows, labels)
+        import xgboost as xgb
+
+        predictions = model.predict(xgb.DMatrix(_feature_rows(df)))
+        scores = tuple(float(value) * 100 for value in predictions)
+    except Exception:
+        return None, "XGBoost could not train; using weighted ranking for now."
+    return scores, f"XGBoost trained from {len(labels)} saved/rejected feedback examples."
+
+
 # --------------------------------------------------------------------------
 # Explanations
 # --------------------------------------------------------------------------
@@ -94,7 +197,15 @@ def _strength_phrase(key: str, row: pd.Series, max_rent: float) -> str:
     return f"{n} gym{'s' if n != 1 else ''} within 1 km"
 
 
-def explain(row: pd.Series, w: dict[str, float], max_rent: float) -> str:
+def explain(
+    row: pd.Series, w: dict[str, float], max_rent: float, model_used: bool = False
+) -> str:
+    if model_used:
+        return (
+            f"Ranked #{int(row['rank'])}: XGBoost estimates a "
+            f"{row['score']:.0f}% save preference from previous feedback."
+        )
+
     active = [c.key for c in CRITERIA if w[c.key] > 0]
     strong = sorted(
         (k for k in active if row[f"norm_{k}"] >= 0.6),
@@ -125,10 +236,21 @@ def rank_listings(
     areas: list[str] | None = None,
     sources: list[str] | None = None,
     exclude_ids: set[int] | None = None,
+    algorithm: str = "weighted",
+    feedback: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Filter, score and rank listings; returns a DataFrame sorted best-first."""
     w = normalise_weights(weights)
     scored = score_listings(add_normalised(df), w)
+    algorithm_used = "weighted"
+    ranking_status = "Weighted sum ranking."
+    if algorithm == "xgboost":
+        learned_scores, ranking_status = _learned_scores(scored, feedback)
+        if learned_scores is not None:
+            scored["score"] = learned_scores
+            algorithm_used = "xgboost"
+    scored["algorithm_used"] = algorithm_used
+    scored["ranking_status"] = ranking_status
 
     mask = (scored["monthly_rent_dkk"] <= max_rent) & (scored["commute_min"] <= max_commute)
     if areas:
@@ -144,7 +266,10 @@ def rank_listings(
         .reset_index(drop=True)
     )
     out.insert(0, "rank", out.index + 1)
-    out["explanation"] = [explain(r, w, max_rent) for _, r in out.iterrows()]
+    out["explanation"] = [
+        explain(r, w, max_rent, r["algorithm_used"] == "xgboost")
+        for _, r in out.iterrows()
+    ]
     return out
 
 

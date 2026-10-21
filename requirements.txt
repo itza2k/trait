@@ -3,3 +3,4 @@ pandas>=2.0
 numpy>=1.24
 requests>=2.31
 pydeck>=0.9
+xgboost>=2.1,<4

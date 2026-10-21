@@ -11,7 +11,12 @@ Firecrawl scrape API, geocodes the addresses, and caches the result for 6 hours.
 Without a key it keeps the last cache, or falls back to synthetic listings.
 The first live fetch follows detail pages, so it takes a few minutes.
 
-Ranking algorithm: weighted sum. Its factor weights are editable in the sidebar.
+Ranking algorithms: weighted sum and XGBoost. The weighted algorithm uses editable
+factor weights. XGBoost learns save preference from saved/rejected feedback and
+uses weighted ranking until it has at least 10 examples, with at least 4 of each
+outcome. Feedback stores the feature values seen at the time of the action, so
+training remains valid when live listings later change. Sensitivity analysis
+continues to describe the weighted algorithm.
 Commute is one factor: walk, bike, car or transit picks which time that factor
 and the time limit use. Each card shows all four. Walk, bike and car times come from
 the public OSRM server. Transit times come from the Rejseplanen trip API
@@ -26,5 +31,6 @@ Files:
 - app.py: Streamlit UI; Save/Reject actions are logged to data/feedback.csv
 
 Limitations: sites expose kollegium catalogues more often than vacant rooms,
-geocoding is approximate, subjective factors are not modelled.
-Next steps: LambdaMART/CatBoostRanker, small user study.
+geocoding is approximate, and XGBoost recommendations need enough user feedback
+to become personalized. Subjective factors beyond Save/Reject are not modelled.
+The weighted algorithm remains available as a transparent fallback.

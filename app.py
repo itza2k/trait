@@ -5,6 +5,7 @@ Run:  streamlit run app.py
 from __future__ import annotations
 
 import io
+import json
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,7 +18,7 @@ import streamlit as st
 from generate_data import main as generate_listings
 from live_listings import api_key_from_env, fetch_live_listings
 from osm_features import DTU, TRAVEL_MODES, access_id_from_env, add_features
-from recommender import CRITERIA, rank_listings, sensitivity
+from recommender import CRITERIA, MODEL_FEATURES, rank_listings, sensitivity
 
 DATA_DIR = Path(__file__).parent / "data"
 LISTINGS_CSV = DATA_DIR / "listings.csv"
@@ -41,8 +42,8 @@ DEFAULTS = {
 
 MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car", "transit": "Transit"}
 _MAPS_TRAVEL = {"walk": "walking", "bike": "bicycling", "car": "driving", "transit": "transit"}
-ALGORITHMS = ("weighted",)
-ALGO_LABEL = {"weighted": "Weighted sum"}
+ALGORITHMS = ("weighted", "xgboost")
+ALGO_LABEL = {"weighted": "Weighted sum", "xgboost": "XGBoost (learn from feedback)"}
 PLATFORM = {
     "pks.dk": ("PKS", "blue"),
     "s.dk": ("s.dk", "green"),
@@ -109,20 +110,28 @@ def load_features(listings_json: str, use_osm: bool, access_id: str) -> tuple[st
     return frame.to_json(orient="records"), source
 
 
-def log_feedback(listing_id: int, action: str) -> None:
-    """Record a Save/Reject action (training data for future learning-to-rank)."""
+def log_feedback(
+    listing_id: int,
+    listing_key: str,
+    features: dict[str, float],
+    action: str,
+) -> None:
+    """Record a Save/Reject action with the listing features at that time."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    row = pd.DataFrame(
-        [
-            {
-                "user_id": st.session_state["user_id"],
-                "listing_id": listing_id,
-                "action": action,
-                "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            }
-        ]
-    )
-    row.to_csv(FEEDBACK_CSV, mode="a", header=not FEEDBACK_CSV.exists(), index=False)
+    row = {
+        "user_id": st.session_state["user_id"],
+        "listing_id": listing_id,
+        "listing_key": listing_key,
+        "action": action,
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "feature_snapshot": json.dumps(features, sort_keys=True),
+    }
+    if FEEDBACK_CSV.exists():
+        history = pd.read_csv(FEEDBACK_CSV)
+        updated = pd.concat([history, pd.DataFrame([row])], ignore_index=True)
+        updated.to_csv(FEEDBACK_CSV, index=False)
+    else:
+        pd.DataFrame([row]).to_csv(FEEDBACK_CSV, index=False)
     if action == "save":
         st.session_state["saved"].add(listing_id)
         st.session_state["rejected"].discard(listing_id)
@@ -172,16 +181,28 @@ def render_card(r: pd.Series) -> None:
                 st.caption(f"[Open on {name}]({url})")
             st.write(r["explanation"])
         with mid:
-            st.metric("Suitability", f"{r['score']:.0f} / 100")
+            score_label = "Save likelihood" if r["algorithm_used"] == "xgboost" else "Suitability"
+            st.metric(
+                score_label,
+                f"{r['score']:.0f} / 100",
+                help=(
+                    "Model estimate from previous Save/Reject feedback, not a guarantee."
+                    if r["algorithm_used"] == "xgboost"
+                    else None
+                ),
+            )
             st.write(
                 f"**{r['monthly_rent_dkk']:,.0f} DKK**/month  \n"
                 f"{r['commute_min']:.0f} min to DTU · {r['dist_dtu_m'] / 1000:.1f} km"
             )
         with right:
+            features = {key: float(r[key]) for key in MODEL_FEATURES}
+            listing_key = str(r.get("url") or f"{r.get('source', '')}:{int(r['id'])}")
+            feedback_args = (int(r["id"]), listing_key, features)
             st.button("Save", key=f"save_{r['id']}", on_click=log_feedback,
-                      args=(int(r["id"]), "save"), width="stretch")
+                      args=(*feedback_args, "save"), width="stretch")
             st.button("Reject", key=f"reject_{r['id']}", on_click=log_feedback,
-                      args=(int(r["id"]), "reject"), width="stretch")
+                      args=(*feedback_args, "reject"), width="stretch")
             if pd.notna(r.get("lat")) and pd.notna(r.get("lon")):
                 st.link_button(
                     "Google Maps",
@@ -335,7 +356,7 @@ def main() -> None:
             list(ALGORITHMS),
             format_func=ALGO_LABEL.get,
             key="algorithm",
-            help="Weighted sum uses the factors below. Each weight is editable.",
+            help="XGBoost learns from Save/Reject feedback and uses weighted ranking until enough feedback is available.",
         )
         st.subheader("Get to DTU")
         st.checkbox(
@@ -425,7 +446,14 @@ def main() -> None:
         "sources": st.session_state["sources"] or None,
         "exclude_ids": set(st.session_state["rejected"]) or None,
     }
-    ranked = rank_listings(df, weights, **filters)
+    feedback = pd.read_csv(FEEDBACK_CSV) if FEEDBACK_CSV.exists() else None
+    ranked = rank_listings(
+        df,
+        weights,
+        algorithm=st.session_state["algorithm"],
+        feedback=feedback,
+        **filters,
+    )
 
     st.title("Student Accommodation Recommender")
     st.caption("Housing near DTU. Walk, bike, car and transit times are on each card. "
@@ -433,8 +461,16 @@ def main() -> None:
                "the sidebar choice picks which time that factor and the time limit use.")
 
     if ranked.empty:
+        if st.session_state["algorithm"] == "xgboost":
+            st.caption("XGBoost uses weighted ranking until enough saved/rejected feedback is available.")
         st.warning("No listings match your constraints. Try raising the rent or commute limits.")
         return
+
+    if st.session_state["algorithm"] == "xgboost":
+        if ranked["algorithm_used"].iloc[0] == "xgboost":
+            st.success(ranked["ranking_status"].iloc[0])
+        else:
+            st.info(ranked["ranking_status"].iloc[0])
 
     mode = st.session_state["commute_mode"]
     mode_metrics = st.columns(len(TRAVEL_MODES))
@@ -466,14 +502,17 @@ def main() -> None:
         render_card(r)
 
     tab_map, tab_table, tab_why, tab_cmp, tab_sens = st.tabs(
-        ["Map", "All matches", "Why this ranking?", "Compare", "Sensitivity"]
+        ["Map", "All matches", "Why this ranking?", "Compare", "Weighted sensitivity"]
     )
     with tab_map:
         render_map(ranked)
     with tab_table:
         render_table(ranked)
     with tab_why:
-        render_breakdown(top)
+        if top["algorithm_used"].iloc[0] == "xgboost":
+            st.write("XGBoost estimates save preference from feedback; it does not produce weighted factor contributions.")
+        else:
+            render_breakdown(top)
     with tab_cmp:
         render_compare(ranked)
     with tab_sens:
