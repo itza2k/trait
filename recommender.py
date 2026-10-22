@@ -51,6 +51,8 @@ MODEL_FEATURES = (
     "nearest_stop_m",
     "n_supermarkets_1km",
     "n_gyms_1km",
+    "google_rating",
+    "google_rating_missing",
 )
 MIN_FEEDBACK_EXAMPLES = 10
 MIN_FEEDBACK_PER_CLASS = 4
@@ -124,17 +126,56 @@ def _pareto_tiers(df: pd.DataFrame) -> pd.Series:
     return pd.Series(tiers, index=df.index, dtype=int)
 
 
+def _finite(value) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if isfinite(number) else None
+
+
+def google_rating_fill(df: pd.DataFrame) -> float:
+    """Median of known Google ratings. Missing ratings use this instead of 0."""
+    if "google_rating" not in df.columns:
+        return 0.0
+    ratings = pd.to_numeric(df["google_rating"], errors="coerce")
+    if "google_rating_missing" in df.columns:
+        flags = pd.to_numeric(df["google_rating_missing"], errors="coerce").fillna(1)
+        ratings = ratings[flags.eq(0)]
+    ratings = ratings.dropna()
+    if ratings.empty:
+        return 0.0
+    return float(ratings.median())
+
+
+def _google_is_missing(row: pd.Series) -> bool:
+    if "google_rating_missing" in row.index and pd.notna(row["google_rating_missing"]):
+        return bool(int(row["google_rating_missing"]))
+    return _finite(row["google_rating"]) is None if "google_rating" in row.index else True
+
+
+def model_feature_dict(row: pd.Series, rating_fill: float) -> dict[str, float]:
+    """Finite XGBoost features. A missing Google rating keeps its missing flag."""
+    missing = _google_is_missing(row)
+    features: dict[str, float] = {}
+    for key in MODEL_FEATURES:
+        if key == "google_rating":
+            raw = _finite(row["google_rating"]) if "google_rating" in row.index else None
+            features[key] = rating_fill if missing or raw is None else raw
+        elif key == "google_rating_missing":
+            features[key] = 1.0 if missing else 0.0
+        else:
+            raw = _finite(row[key]) if key in row.index else None
+            features[key] = 0.0 if raw is None else raw
+    return features
+
+
 def _feature_rows(df: pd.DataFrame) -> tuple[tuple[float, ...], ...]:
-    rows = []
-    for values in df[list(MODEL_FEATURES)].itertuples(index=False, name=None):
-        row = []
-        for value in values:
-            try:
-                number = float(value)
-            except (TypeError, ValueError):
-                number = 0.0
-            row.append(number if isfinite(number) else 0.0)
-        rows.append(tuple(row))
+    fill = google_rating_fill(df)
+    rows = [
+        tuple(model_feature_dict(row, fill)[key] for key in MODEL_FEATURES)
+        for _, row in df.iterrows()
+    ]
     return tuple(rows)
 
 

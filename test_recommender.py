@@ -2,7 +2,7 @@ import json
 
 import pandas as pd
 
-from recommender import MODEL_FEATURES, rank_listings
+from recommender import MODEL_FEATURES, google_rating_fill, model_feature_dict, rank_listings
 
 
 def sample_listings() -> pd.DataFrame:
@@ -24,6 +24,9 @@ def sample_listings() -> pd.DataFrame:
                 "n_gyms_1km": 4 - index // 4,
                 "room_size_m2": 15 + index,
                 "dist_dtu_m": 1000 + index * 500,
+                "google_rating": 4.0,
+                "google_rating_n": 10,
+                "google_rating_missing": 0,
             }
         )
     return pd.DataFrame(rows)
@@ -32,7 +35,7 @@ def sample_listings() -> pd.DataFrame:
 def feedback_for(df: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for index, listing in df.iterrows():
-        features = {key: float(listing[key]) for key in MODEL_FEATURES}
+        features = model_feature_dict(listing, google_rating_fill(df))
         rows.append(
             {
                 "user_id": "test-user",
@@ -93,6 +96,74 @@ def test_xgboost_ignores_feedback_without_feature_snapshots():
     )
 
     assert set(ranked["algorithm_used"]) == {"weighted"}
+
+
+def test_xgboost_skips_snapshots_from_before_google_features():
+    df = sample_listings()
+    weights = {"rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1}
+    old_keys = [key for key in MODEL_FEATURES if not key.startswith("google_")]
+    rows = []
+    for index in range(12):
+        rows.append(
+            {
+                "user_id": "old-user",
+                "listing_key": f"old-{index}",
+                "action": "save" if index < 6 else "reject",
+                "feature_snapshot": json.dumps({key: 1.0 for key in old_keys}),
+            }
+        )
+
+    ranked = rank_listings(
+        df,
+        weights,
+        12000,
+        120,
+        algorithm="xgboost",
+        feedback=pd.DataFrame(rows),
+    )
+
+    assert set(ranked["algorithm_used"]) == {"weighted"}
+    assert "0 saves, 0 rejects" in ranked["ranking_status"].iloc[0]
+
+
+def test_missing_google_rating_uses_median_and_keeps_missing_flag():
+    df = sample_listings().iloc[:3].copy()
+    df["google_rating"] = [4.0, 5.0, float("nan")]
+    df["google_rating_missing"] = [0, 0, 1]
+    fill = google_rating_fill(df)
+
+    features = model_feature_dict(df.iloc[2], fill)
+
+    assert fill == 4.5
+    assert features["google_rating"] == 4.5
+    assert features["google_rating_missing"] == 1.0
+
+
+def test_xgboost_learns_a_preference_for_higher_google_ratings():
+    df = sample_listings()
+    df["monthly_rent_dkk"] = 8000
+    df["commute_min"] = 30
+    df["nearest_stop_m"] = 200
+    df["n_supermarkets_1km"] = 2
+    df["n_gyms_1km"] = 1
+    df["room_size_m2"] = 20
+    df["dist_dtu_m"] = 3000
+    df["google_rating"] = [5, 4.8, 4.6, 4.5, 4.4, 4.2, 3.0, 2.8, 2.5, 2.2, 2.0, 1.5]
+    df["google_rating_missing"] = 0
+    weights = {"rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1, "google": 1}
+
+    ranked = rank_listings(
+        df,
+        weights,
+        12000,
+        120,
+        algorithm="xgboost",
+        feedback=feedback_for(df),
+    )
+
+    assert set(ranked["algorithm_used"]) == {"xgboost"}
+    assert ranked.iloc[0]["id"] <= 6
+    assert ranked.iloc[0]["id"] < ranked.iloc[-1]["id"]
 
 
 def test_pareto_ranks_non_dominated_listings_before_weighted_ordering():

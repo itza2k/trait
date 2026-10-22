@@ -20,7 +20,7 @@ from google_ratings import api_key_from_env as google_key_from_env
 from google_ratings import attach_google_ratings
 from live_listings import api_key_from_env, fetch_live_listings
 from osm_features import DTU, TRAVEL_MODES, access_id_from_env, add_features
-from recommender import CRITERIA, MODEL_FEATURES, rank_listings, sensitivity
+from recommender import CRITERIA, google_rating_fill, model_feature_dict, rank_listings, sensitivity
 
 DATA_DIR = Path(__file__).parent / "data"
 LISTINGS_CSV = DATA_DIR / "listings.csv"
@@ -175,7 +175,7 @@ def maps_directions_url(lat, lon, mode: str) -> str:
     return f"https://www.google.com/maps/dir/?{query}"
 
 
-def render_card(r: pd.Series) -> None:
+def render_card(r: pd.Series, rating_fill: float) -> None:
     with st.container(border=True):
         left, mid, right = st.columns([5, 3, 2])
         with left:
@@ -220,7 +220,7 @@ def render_card(r: pd.Series) -> None:
                 f"{google}"
             )
         with right:
-            features = {key: float(r[key]) for key in MODEL_FEATURES}
+            features = model_feature_dict(r, rating_fill)
             listing_key = str(r.get("url") or f"{r.get('source', '')}:{int(r['id'])}")
             feedback_args = (int(r["id"]), listing_key, features)
             st.button("Save", key=f"save_{r['id']}", on_click=log_feedback,
@@ -549,8 +549,9 @@ def main() -> None:
 
     top = ranked.head(st.session_state["top_n"])
     st.subheader(f"Top {len(top)} recommendations")
+    rating_fill = google_rating_fill(df)
     for _, r in top.iterrows():
-        render_card(r)
+        render_card(r, rating_fill)
 
     tab_map, tab_table, tab_why, tab_cmp, tab_sens = st.tabs(
         ["Map", "All matches", "Why this ranking?", "Compare", "Weighted sensitivity"]
