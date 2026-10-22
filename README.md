@@ -11,9 +11,11 @@ Firecrawl scrape API, geocodes the addresses, and caches the result for 6 hours.
 Without a key it keeps the last cache, or falls back to synthetic listings.
 The first live fetch follows detail pages, so it takes a few minutes.
 
-Ranking algorithms: weighted sum and XGBoost. The weighted algorithm uses editable
-factor weights. XGBoost learns save preference from saved/rejected feedback and
-uses weighted ranking until it has at least 10 examples, with at least 4 of each
+Ranking algorithms: weighted sum, Pareto + weighted, and XGBoost. The weighted
+algorithm uses editable factor weights. Pareto ranks non-dominated listings in
+successive tiers, then uses the editable weights to order listings within each
+tier. XGBoost learns save preference from saved/rejected feedback and uses
+weighted ranking until it has at least 10 examples, with at least 4 of each
 outcome. Feedback stores the feature values seen at the time of the action, so
 training remains valid when live listings later change. Sensitivity analysis
 continues to describe the weighted algorithm.

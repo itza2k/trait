@@ -42,8 +42,12 @@ DEFAULTS = {
 
 MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car", "transit": "Transit"}
 _MAPS_TRAVEL = {"walk": "walking", "bike": "bicycling", "car": "driving", "transit": "transit"}
-ALGORITHMS = ("weighted", "xgboost")
-ALGO_LABEL = {"weighted": "Weighted sum", "xgboost": "XGBoost (learn from feedback)"}
+ALGORITHMS = ("weighted", "pareto", "xgboost")
+ALGO_LABEL = {
+    "weighted": "Weighted sum",
+    "pareto": "Pareto + weighted",
+    "xgboost": "XGBoost (learn from feedback)",
+}
 PLATFORM = {
     "pks.dk": ("PKS", "blue"),
     "s.dk": ("s.dk", "green"),
@@ -81,6 +85,13 @@ def reset_controls() -> None:
 
 
 def clear_feedback() -> None:
+    if FEEDBACK_CSV.exists():
+        feedback = pd.read_csv(FEEDBACK_CSV)
+        if "user_id" in feedback.columns:
+            feedback = feedback[
+                feedback["user_id"].astype(str) != str(st.session_state["user_id"])
+            ]
+            feedback.to_csv(FEEDBACK_CSV, index=False)
     st.session_state["saved"] = set()
     st.session_state["rejected"] = set()
 
@@ -165,6 +176,8 @@ def render_card(r: pd.Series) -> None:
             saved = "  ·  Saved" if r["id"] in st.session_state["saved"] else ""
             name, color = platform_of(r.get("source"))
             st.markdown(f"**#{int(r['rank'])} · {r['title']}**{saved}")
+            if "pareto_tier" in r:
+                st.caption(f"Pareto tier {int(r['pareto_tier'])}")
             if name:
                 st.badge(name, color=color, help="Rental platform")
             st.caption(
@@ -252,10 +265,13 @@ def render_table(ranked: pd.DataFrame) -> None:
             *[f"{mode}_min" for mode in TRAVEL_MODES],
             "nearest_stop_m", "n_supermarkets_1km", "n_gyms_1km", "score"]
     show = ranked.copy()
+    if "pareto_tier" in show:
+        cols.insert(1, "pareto_tier")
     show["platform"] = show["source"].map(lambda s: platform_of(s)[0])
     st.dataframe(
         show[cols], hide_index=True, width="stretch",
         column_config={
+            "pareto_tier": "Pareto tier",
             "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f"),
             "monthly_rent_dkk": "Rent (DKK)",
             **{f"{mode}_min": f"{MODE_LABEL[mode]} (min)" for mode in TRAVEL_MODES},
@@ -356,7 +372,8 @@ def main() -> None:
             list(ALGORITHMS),
             format_func=ALGO_LABEL.get,
             key="algorithm",
-            help="XGBoost learns from Save/Reject feedback and uses weighted ranking until enough feedback is available.",
+            help="Pareto ranks non-dominated listings first, then uses the weights below within each tier. "
+                 "XGBoost learns from Save/Reject feedback and uses weighted ranking until enough feedback is available.",
         )
         st.subheader("Get to DTU")
         st.checkbox(
@@ -406,8 +423,11 @@ def main() -> None:
             key="commute_mode",
             help="Which travel time the commute factor and the time limit use.",
         )
-        if st.session_state["algorithm"] == "weighted":
-            st.caption("Weights for weighted sum (0-10). Edit any of them.")
+        if st.session_state["algorithm"] in ("weighted", "pareto"):
+            if st.session_state["algorithm"] == "pareto":
+                st.caption("Weights order listings within each Pareto tier (0-10).")
+            else:
+                st.caption("Weights for weighted sum (0-10). Edit any of them.")
             for c in CRITERIA:
                 st.slider(c.label, 0, 10, key=f"w_{c.key}")
 
@@ -466,9 +486,11 @@ def main() -> None:
         st.warning("No listings match your constraints. Try raising the rent or commute limits.")
         return
 
-    if st.session_state["algorithm"] == "xgboost":
+    if st.session_state["algorithm"] in ("xgboost", "pareto"):
         if ranked["algorithm_used"].iloc[0] == "xgboost":
             st.success(ranked["ranking_status"].iloc[0])
+        elif ranked["algorithm_used"].iloc[0] == "pareto":
+            st.info(ranked["ranking_status"].iloc[0])
         else:
             st.info(ranked["ranking_status"].iloc[0])
 

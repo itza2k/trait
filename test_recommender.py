@@ -93,3 +93,20 @@ def test_xgboost_ignores_feedback_without_feature_snapshots():
     )
 
     assert set(ranked["algorithm_used"]) == {"weighted"}
+
+
+def test_pareto_ranks_non_dominated_listings_before_weighted_ordering():
+    df = sample_listings().iloc[:3].copy()
+    df["monthly_rent_dkk"] = [4000, 5000, 3000]
+    df["commute_min"] = [10, 20, 30]
+    df["nearest_stop_m"] = 100
+    df["n_supermarkets_1km"] = 3
+    df["n_gyms_1km"] = 2
+    weights = {"rent": 0, "commute": 10, "transport": 0, "supermarkets": 0, "gyms": 0}
+
+    ranked = rank_listings(df, weights, 12000, 120, algorithm="pareto")
+
+    assert ranked["id"].tolist() == [1, 3, 2]
+    assert ranked["pareto_tier"].tolist() == [1, 1, 2]
+    assert ranked["score"].tolist() == [100.0, 0.0, 50.0]
+    assert set(ranked["algorithm_used"]) == {"pareto"}

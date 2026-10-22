@@ -89,6 +89,33 @@ def score_listings(df_norm: pd.DataFrame, w: dict[str, float]) -> pd.DataFrame:
     return out
 
 
+def _pareto_tiers(df: pd.DataFrame) -> pd.Series:
+    """Assign non-dominated listings to successive Pareto fronts."""
+    columns = [f"norm_{criterion.key}" for criterion in CRITERIA]
+    values = df[columns].to_numpy(dtype=float)
+    remaining = set(range(len(values)))
+    tiers = [0] * len(values)
+    tier = 1
+
+    while remaining:
+        front = [
+            candidate
+            for candidate in remaining
+            if not any(
+                all(values[other][i] >= values[candidate][i] for i in range(len(columns)))
+                and any(values[other][i] > values[candidate][i] for i in range(len(columns)))
+                for other in remaining
+                if other != candidate
+            )
+        ]
+        for position in front:
+            tiers[position] = tier
+        remaining.difference_update(front)
+        tier += 1
+
+    return pd.Series(tiers, index=df.index, dtype=int)
+
+
 def _feature_rows(df: pd.DataFrame) -> tuple[tuple[float, ...], ...]:
     rows = []
     for values in df[list(MODEL_FEATURES)].itertuples(index=False, name=None):
@@ -249,6 +276,9 @@ def rank_listings(
         if learned_scores is not None:
             scored["score"] = learned_scores
             algorithm_used = "xgboost"
+    elif algorithm == "pareto":
+        algorithm_used = "pareto"
+        ranking_status = "Pareto fronts ranked by weighted suitability within each front."
     scored["algorithm_used"] = algorithm_used
     scored["ranking_status"] = ranking_status
 
@@ -260,11 +290,15 @@ def rank_listings(
     if exclude_ids:
         mask &= ~scored["id"].isin(exclude_ids)
 
-    out = (
-        scored[mask]
-        .sort_values(["score", "monthly_rent_dkk"], ascending=[False, True])
-        .reset_index(drop=True)
-    )
+    out = scored[mask].copy()
+    if algorithm_used == "pareto":
+        out["pareto_tier"] = _pareto_tiers(out)
+        sort_columns = ["pareto_tier", "score", "monthly_rent_dkk"]
+        ascending = [True, False, True]
+    else:
+        sort_columns = ["score", "monthly_rent_dkk"]
+        ascending = [False, True]
+    out = out.sort_values(sort_columns, ascending=ascending).reset_index(drop=True)
     out.insert(0, "rank", out.index + 1)
     out["explanation"] = [
         explain(r, w, max_rent, r["algorithm_used"] == "xgboost")
