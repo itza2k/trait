@@ -5,6 +5,7 @@ Run:  streamlit run app.py
 from __future__ import annotations
 
 import io
+import json
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,7 +20,7 @@ from google_ratings import api_key_from_env as google_key_from_env
 from google_ratings import attach_google_ratings
 from live_listings import api_key_from_env, fetch_live_listings
 from osm_features import DTU, TRAVEL_MODES, access_id_from_env, add_features
-from recommender import CRITERIA, rank_listings, sensitivity
+from recommender import CRITERIA, MODEL_FEATURES, rank_listings, sensitivity
 
 DATA_DIR = Path(__file__).parent / "data"
 LISTINGS_CSV = DATA_DIR / "listings.csv"
@@ -44,8 +45,12 @@ DEFAULTS = {
 
 MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car", "transit": "Transit"}
 _MAPS_TRAVEL = {"walk": "walking", "bike": "bicycling", "car": "driving", "transit": "transit"}
-ALGORITHMS = ("weighted",)
-ALGO_LABEL = {"weighted": "Weighted sum"}
+ALGORITHMS = ("weighted", "pareto", "xgboost")
+ALGO_LABEL = {
+    "weighted": "Weighted sum",
+    "pareto": "Pareto + weighted",
+    "xgboost": "XGBoost (learn from feedback)",
+}
 PLATFORM = {
     "pks.dk": ("PKS", "blue"),
     "s.dk": ("s.dk", "green"),
@@ -83,6 +88,13 @@ def reset_controls() -> None:
 
 
 def clear_feedback() -> None:
+    if FEEDBACK_CSV.exists():
+        feedback = pd.read_csv(FEEDBACK_CSV)
+        if "user_id" in feedback.columns:
+            feedback = feedback[
+                feedback["user_id"].astype(str) != str(st.session_state["user_id"])
+            ]
+            feedback.to_csv(FEEDBACK_CSV, index=False)
     st.session_state["saved"] = set()
     st.session_state["rejected"] = set()
 
@@ -115,20 +127,28 @@ def load_features(
     return frame.to_json(orient="records"), source + " · " + google_source
 
 
-def log_feedback(listing_id: int, action: str) -> None:
-    """Record a Save/Reject action (training data for future learning-to-rank)."""
+def log_feedback(
+    listing_id: int,
+    listing_key: str,
+    features: dict[str, float],
+    action: str,
+) -> None:
+    """Record a Save/Reject action with the listing features at that time."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    row = pd.DataFrame(
-        [
-            {
-                "user_id": st.session_state["user_id"],
-                "listing_id": listing_id,
-                "action": action,
-                "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            }
-        ]
-    )
-    row.to_csv(FEEDBACK_CSV, mode="a", header=not FEEDBACK_CSV.exists(), index=False)
+    row = {
+        "user_id": st.session_state["user_id"],
+        "listing_id": listing_id,
+        "listing_key": listing_key,
+        "action": action,
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "feature_snapshot": json.dumps(features, sort_keys=True),
+    }
+    if FEEDBACK_CSV.exists():
+        history = pd.read_csv(FEEDBACK_CSV)
+        updated = pd.concat([history, pd.DataFrame([row])], ignore_index=True)
+        updated.to_csv(FEEDBACK_CSV, index=False)
+    else:
+        pd.DataFrame([row]).to_csv(FEEDBACK_CSV, index=False)
     if action == "save":
         st.session_state["saved"].add(listing_id)
         st.session_state["rejected"].discard(listing_id)
@@ -162,6 +182,8 @@ def render_card(r: pd.Series) -> None:
             saved = "  ·  Saved" if r["id"] in st.session_state["saved"] else ""
             name, color = platform_of(r.get("source"))
             st.markdown(f"**#{int(r['rank'])} · {r['title']}**{saved}")
+            if "pareto_tier" in r:
+                st.caption(f"Pareto tier {int(r['pareto_tier'])}")
             if name:
                 st.badge(name, color=color, help="Rental platform")
             st.caption(
@@ -178,7 +200,16 @@ def render_card(r: pd.Series) -> None:
                 st.caption(f"[Open on {name}]({url})")
             st.write(r["explanation"])
         with mid:
-            st.metric("Suitability", f"{r['score']:.0f} / 100")
+            score_label = "Save likelihood" if r["algorithm_used"] == "xgboost" else "Suitability"
+            st.metric(
+                score_label,
+                f"{r['score']:.0f} / 100",
+                help=(
+                    "Model estimate from previous Save/Reject feedback, not a guarantee."
+                    if r["algorithm_used"] == "xgboost"
+                    else None
+                ),
+            )
             if r.get("google_rating_missing"):
                 google = "Google rating: —"
             else:
@@ -189,10 +220,13 @@ def render_card(r: pd.Series) -> None:
                 f"{google}"
             )
         with right:
+            features = {key: float(r[key]) for key in MODEL_FEATURES}
+            listing_key = str(r.get("url") or f"{r.get('source', '')}:{int(r['id'])}")
+            feedback_args = (int(r["id"]), listing_key, features)
             st.button("Save", key=f"save_{r['id']}", on_click=log_feedback,
-                      args=(int(r["id"]), "save"), width="stretch")
+                      args=(*feedback_args, "save"), width="stretch")
             st.button("Reject", key=f"reject_{r['id']}", on_click=log_feedback,
-                      args=(int(r["id"]), "reject"), width="stretch")
+                      args=(*feedback_args, "reject"), width="stretch")
             if pd.notna(r.get("lat")) and pd.notna(r.get("lon")):
                 st.link_button(
                     "Google Maps",
@@ -243,10 +277,13 @@ def render_table(ranked: pd.DataFrame) -> None:
             "nearest_stop_m", "n_supermarkets_1km", "n_gyms_1km",
             "google_rating", "google_rating_n", "google_rating_missing", "score"]
     show = ranked.copy()
+    if "pareto_tier" in show:
+        cols.insert(1, "pareto_tier")
     show["platform"] = show["source"].map(lambda s: platform_of(s)[0])
     st.dataframe(
         show[cols], hide_index=True, width="stretch",
         column_config={
+            "pareto_tier": "Pareto tier",
             "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f"),
             "monthly_rent_dkk": "Rent (DKK)",
             **{f"{mode}_min": f"{MODE_LABEL[mode]} (min)" for mode in TRAVEL_MODES},
@@ -354,7 +391,8 @@ def main() -> None:
             list(ALGORITHMS),
             format_func=ALGO_LABEL.get,
             key="algorithm",
-            help="Weighted sum uses the factors below. Each weight is editable.",
+            help="Pareto ranks non-dominated listings first, then uses the weights below within each tier. "
+                 "XGBoost learns from Save/Reject feedback and uses weighted ranking until enough feedback is available.",
         )
         st.subheader("Get to DTU")
         st.checkbox(
@@ -414,8 +452,11 @@ def main() -> None:
             key="commute_mode",
             help="Which travel time the commute factor and the time limit use.",
         )
-        if st.session_state["algorithm"] == "weighted":
-            st.caption("Weights for weighted sum (0-10). Edit any of them.")
+        if st.session_state["algorithm"] in ("weighted", "pareto"):
+            if st.session_state["algorithm"] == "pareto":
+                st.caption("Weights order listings within each Pareto tier (0-10).")
+            else:
+                st.caption("Weights for weighted sum (0-10). Edit any of them.")
             for c in CRITERIA:
                 st.slider(c.label, 0, 10, key=f"w_{c.key}")
 
@@ -454,7 +495,14 @@ def main() -> None:
         "sources": st.session_state["sources"] or None,
         "exclude_ids": set(st.session_state["rejected"]) or None,
     }
-    ranked = rank_listings(df, weights, **filters)
+    feedback = pd.read_csv(FEEDBACK_CSV) if FEEDBACK_CSV.exists() else None
+    ranked = rank_listings(
+        df,
+        weights,
+        algorithm=st.session_state["algorithm"],
+        feedback=feedback,
+        **filters,
+    )
 
     st.title("Student Accommodation Recommender")
     st.caption("Housing near DTU. Walk, bike, car and transit times are on each card. "
@@ -462,8 +510,18 @@ def main() -> None:
                "the sidebar choice picks which time that factor and the time limit use.")
 
     if ranked.empty:
+        if st.session_state["algorithm"] == "xgboost":
+            st.caption("XGBoost uses weighted ranking until enough saved/rejected feedback is available.")
         st.warning("No listings match your constraints. Try raising the rent or commute limits.")
         return
+
+    if st.session_state["algorithm"] in ("xgboost", "pareto"):
+        if ranked["algorithm_used"].iloc[0] == "xgboost":
+            st.success(ranked["ranking_status"].iloc[0])
+        elif ranked["algorithm_used"].iloc[0] == "pareto":
+            st.info(ranked["ranking_status"].iloc[0])
+        else:
+            st.info(ranked["ranking_status"].iloc[0])
 
     mode = st.session_state["commute_mode"]
     mode_metrics = st.columns(len(TRAVEL_MODES))
@@ -495,14 +553,17 @@ def main() -> None:
         render_card(r)
 
     tab_map, tab_table, tab_why, tab_cmp, tab_sens = st.tabs(
-        ["Map", "All matches", "Why this ranking?", "Compare", "Sensitivity"]
+        ["Map", "All matches", "Why this ranking?", "Compare", "Weighted sensitivity"]
     )
     with tab_map:
         render_map(ranked)
     with tab_table:
         render_table(ranked)
     with tab_why:
-        render_breakdown(top)
+        if top["algorithm_used"].iloc[0] == "xgboost":
+            st.write("XGBoost estimates save preference from feedback; it does not produce weighted factor contributions.")
+        else:
+            render_breakdown(top)
     with tab_cmp:
         render_compare(ranked)
     with tab_sens:
