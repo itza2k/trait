@@ -37,6 +37,8 @@ Bbox = tuple[float, float, float, float]  # (south, west, north, east)
 POI_FILTERS: dict[str, list[str]] = {
     "supermarkets": ['["shop"="supermarket"]'],
     "gyms": ['["leisure"="fitness_centre"]', '["amenity"="gym"]'],
+    "cafes": ['["amenity"="cafe"]', '["amenity"="coffee_shop"]'],
+    "parks": ['["leisure"="park"]', '["leisure"="garden"]'],
     "stops": [
         '["highway"="bus_stop"]',
         '["railway"="station"]',
@@ -391,6 +393,10 @@ def _classify(tags: dict[str, str]) -> str | None:
         return "supermarkets"
     if tags.get("leisure") == "fitness_centre" or tags.get("amenity") == "gym":
         return "gyms"
+    if tags.get("amenity") in {"cafe", "coffee_shop"}:
+        return "cafes"
+    if tags.get("leisure") in {"park", "garden"}:
+        return "parks"
     if (
         tags.get("highway") == "bus_stop"
         or tags.get("railway") in {"station", "tram_stop", "halt"}
@@ -414,7 +420,7 @@ def _mock_pois(bbox: Bbox, seed: int = 7) -> dict[str, list[list[float]]]:
     """Synthetic POIs scattered over the bounding box (offline fallback)."""
     s, w, n, e = bbox
     rng = np.random.default_rng(seed)
-    counts = {"supermarkets": 150, "gyms": 80, "stops": 1200}
+    counts = {"supermarkets": 150, "gyms": 80, "cafes": 120, "parks": 60, "stops": 1200}
     return {
         kind: np.column_stack([rng.uniform(s, n, c), rng.uniform(w, e, c)]).tolist()
         for kind, c in counts.items()
@@ -424,7 +430,9 @@ def _mock_pois(bbox: Bbox, seed: int = 7) -> dict[str, list[list[float]]]:
 def fetch_pois(bbox: Bbox, use_network: bool = True) -> tuple[dict, str]:
     """Return (pois, source) where source describes where the data came from."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    key = hashlib.md5(json.dumps([round(x, 3) for x in bbox]).encode()).hexdigest()[:12]
+    key = hashlib.md5(
+        json.dumps([[round(x, 3) for x in bbox], sorted(POI_FILTERS)]).encode()
+    ).hexdigest()[:12]
     cache_file = CACHE_DIR / f"pois_{key}.json"
 
     if cache_file.exists():
@@ -482,8 +490,10 @@ def add_features(
     df["dist_dtu_m"] = haversine_m(lat, lon, DTU[0], DTU[1]).round(0)
     df["nearest_stop_m"], _ = _nearest_and_count(lat, lon, pois["stops"], AMENITY_RADIUS_M)
     df["nearest_stop_m"] = df["nearest_stop_m"].round(0)
-    _, df["n_supermarkets_1km"] = _nearest_and_count(lat, lon, pois["supermarkets"], AMENITY_RADIUS_M)
-    _, df["n_gyms_1km"] = _nearest_and_count(lat, lon, pois["gyms"], AMENITY_RADIUS_M)
+    for kind in ("supermarkets", "gyms", "cafes", "parks"):
+        _, df[f"n_{kind}_1km"] = _nearest_and_count(
+            lat, lon, pois.get(kind, []), AMENITY_RADIUS_M,
+        )
 
     route_bits = []
     if use_osm:

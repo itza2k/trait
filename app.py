@@ -15,6 +15,15 @@ import pandas as pd
 import pydeck as pdk
 import streamlit as st
 
+from facets import (
+    NEARBY_FACILITIES,
+    NEIGHBOURHOODS,
+    PROPERTY_FACILITIES,
+    ROOM_TYPES,
+    facet_counts,
+    facet_ids,
+    property_flags,
+)
 from generate_data import main as generate_listings
 from google_ratings import api_key_from_env as google_key_from_env
 from google_ratings import attach_google_ratings
@@ -27,7 +36,7 @@ LISTINGS_CSV = DATA_DIR / "listings.csv"
 FEEDBACK_CSV = DATA_DIR / "feedback.csv"
 
 DEFAULTS = {
-    "max_rent": 7000,
+    "rent_range": (1500, 7000),
     "max_commute": 45,
     "w_rent": 8,
     "w_commute": 8,
@@ -38,12 +47,16 @@ DEFAULTS = {
     "areas": [],
     "top_n": 5,
     "commute_mode": "bike",
+    "discover_query": "",
+    "page": "discover",
     "algorithm": "weighted",
     "use_live": True,
     "sources": [],
 }
 
-MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car", "transit": "Transit"}
+MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car", "transit": "Public"}
+COMMUTE_ORDER = ("bike", "transit", "walk", "car")
+DARK_MAP = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
 _MAPS_TRAVEL = {"walk": "walking", "bike": "bicycling", "car": "driving", "transit": "transit"}
 ALGORITHMS = ("weighted", "pareto", "xgboost")
 ALGO_LABEL = {
@@ -68,7 +81,11 @@ def platform_of(source) -> tuple[str, str]:
         return "", "gray"
     return PLATFORM.get(key.lower(), (key, "gray"))
 
-st.set_page_config(page_title="Student Accommodation Recommender", layout="wide")
+st.set_page_config(
+    page_title="NEST Copenhagen",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
 
 # --------------------------------------------------------------------------
@@ -82,9 +99,28 @@ def init_state() -> None:
     st.session_state.setdefault("rejected", set())
 
 
+def _clear_facet_checks() -> None:
+    for key in list(st.session_state):
+        if key.startswith("discover_") and key != "discover_query":
+            st.session_state[key] = False
+    st.session_state.pop("date_from", None)
+    st.session_state.pop("date_to", None)
+
+
 def reset_controls() -> None:
     for k, v in DEFAULTS.items():
-        st.session_state[k] = v
+        st.session_state[k] = tuple(v) if isinstance(v, tuple) else v
+    _clear_facet_checks()
+    st.session_state.pop("compare_ids", None)
+
+
+def reset_filters() -> None:
+    st.session_state["rent_range"] = (1500, 7000)
+    st.session_state["max_commute"] = 45
+    st.session_state["commute_mode"] = "bike"
+    st.session_state["discover_query"] = ""
+    st.session_state["areas"] = []
+    _clear_facet_checks()
 
 
 def clear_feedback() -> None:
@@ -155,6 +191,9 @@ def log_feedback(
     elif action == "reject":
         st.session_state["rejected"].add(listing_id)
         st.session_state["saved"].discard(listing_id)
+    elif action == "clear":
+        st.session_state["saved"].discard(listing_id)
+        st.session_state["rejected"].discard(listing_id)
 
 
 # --------------------------------------------------------------------------
@@ -175,65 +214,195 @@ def maps_directions_url(lat, lon, mode: str) -> str:
     return f"https://www.google.com/maps/dir/?{query}"
 
 
-def render_card(r: pd.Series, rating_fill: float) -> None:
+
+def inject_css() -> None:
+    st.markdown(
+        """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,520;8..60,600&family=Inter:wght@400;500;600&display=swap');
+html, body, [class*="css"] { font-family: Inter, sans-serif; }
+.block-container { padding-top: 1.1rem; max-width: 1240px; }
+h1.nest-title, .nest-title {
+  font-family: "Source Serif 4", Georgia, serif !important;
+  font-weight: 520; font-size: 2.35rem; letter-spacing: -0.02em;
+  margin: 0 0 0.25rem 0; color: #1c1917;
+}
+.nest-brand { font-weight: 700; letter-spacing: 0.14em; font-size: 1.15rem; color: #1c1917; }
+.nest-city { font-weight: 500; letter-spacing: 0.18em; font-size: 0.68rem; color: #9ca3af; margin-left: 0.45rem; }
+.nest-kicker { color: #e15a4a; font-size: 0.68rem; letter-spacing: 0.08em; font-weight: 650; text-transform: uppercase; }
+.nest-muted { color: #6b7280; font-size: 0.92rem; }
+.nest-chip {
+  display: inline-block; background: #f3f4f6; color: #44403c;
+  border-radius: 999px; padding: 0.15rem 0.55rem; font-size: 0.75rem; margin: 0 0.2rem 0.2rem 0;
+}
+.nest-swatch {
+  background: #1c1917; color: #f5f5f4; border-radius: 12px;
+  min-height: 132px; display: flex; align-items: flex-end; padding: 0.8rem 1rem;
+  font-size: 0.75rem; letter-spacing: 0.08em;
+}
+.nest-price { font-family: "Source Serif 4", Georgia, serif; font-size: 1.35rem; color: #1c1917; }
+.nest-count { text-align: right; color: #9ca3af; font-size: 0.85rem; padding-top: 0.45rem; }
+[data-testid="stDeckGlJsonChart"] { border-radius: 18px; overflow: hidden; }
+[data-testid="stSidebar"] { background: #ffffff; }
+</style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _iso(value) -> str | None:
+    if value is None or value == "":
+        return None
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    text = str(value).strip()
+    return text or None
+
+
+def checked_options(prefix: str, options: list[str]) -> list[str]:
+    return [option for option in options if st.session_state.get(f"discover_{prefix}_{option}")]
+
+
+def current_filters(frame: pd.DataFrame) -> dict:
+    low, high = st.session_state["rent_range"]
+    return {
+        "min_rent": low,
+        "max_rent": high,
+        "max_commute": st.session_state["max_commute"],
+        "areas": st.session_state["areas"] or None,
+        "sources": st.session_state["sources"] or None,
+        "exclude_ids": set(st.session_state["rejected"]) or None,
+        "query": st.session_state.get("discover_query") or None,
+        "available_from": _iso(st.session_state.get("date_from")),
+        "available_to": _iso(st.session_state.get("date_to")),
+        "facet_ids": facet_ids(
+            frame,
+            checked_options("area", list(NEIGHBOURHOODS)),
+            checked_options("room", list(ROOM_TYPES)),
+            checked_options("property", list(PROPERTY_FACILITIES)),
+            checked_options("nearby", list(NEARBY_FACILITIES)),
+        ),
+    }
+
+
+def commute_chips(row: pd.Series) -> str:
+    return "".join(
+        f"<span class='nest-chip'>{MODE_LABEL[mode]} {row[f'{mode}_min']:.0f} min</span>"
+        for mode in COMMUTE_ORDER
+    )
+
+
+def badge_for(row: pd.Series, cheapest_id) -> str:
+    rank = int(row["rank"])
+    if rank == 1:
+        return "Top match"
+    if row["id"] == cheapest_id:
+        return "Best price"
+    if rank == 2:
+        return "Great value"
+    if rank == 3:
+        return "Popular"
+    return ""
+
+
+def google_line(row: pd.Series) -> str:
+    if row.get("google_rating_missing") or pd.isna(row.get("google_rating")):
+        return "Google rating: —"
+    return f"Google {float(row['google_rating']):.1f} ({int(row['google_rating_n'])} reviews)"
+
+
+def feedback_args(row: pd.Series, rating_fill: float) -> tuple:
+    features = model_feature_dict(row, rating_fill)
+    listing_key = str(row.get("url") or f"{row.get('source', '')}:{int(row['id'])}")
+    return int(row["id"]), listing_key, features
+
+
+def render_actions(row: pd.Series, rating_fill: float, suffix: str) -> None:
+    args = feedback_args(row, rating_fill)
+    saved = int(row["id"]) in st.session_state["saved"]
+    page = st.session_state["page"]
+    st.button(
+        "Saved" if saved else "Save",
+        key=f"save_{page}_{suffix}_{int(row['id'])}",
+        on_click=log_feedback,
+        args=(*args, "clear" if saved else "save"),
+        width="stretch",
+    )
+    st.button(
+        "Reject",
+        key=f"reject_{page}_{suffix}_{int(row['id'])}",
+        on_click=log_feedback,
+        args=(*args, "reject"),
+        width="stretch",
+    )
+    if pd.notna(row.get("lat")) and pd.notna(row.get("lon")):
+        st.link_button(
+            "Google Maps",
+            maps_directions_url(row["lat"], row["lon"], st.session_state["commute_mode"]),
+            width="stretch",
+            help="Directions to this listing. Travel mode follows the commute factor.",
+        )
+
+
+def render_place_card(row: pd.Series, rating_fill: float, cheapest_id) -> None:
+    badge = badge_for(row, cheapest_id)
+    area = str(row.get("area") or "")
+    kind = str(row.get("type") or "")
+    available = row.get("available_from")
+    if available is None or (isinstance(available, float) and pd.isna(available)):
+        avail = ""
+    else:
+        avail = f"Available from {available}"
     with st.container(border=True):
-        left, mid, right = st.columns([5, 3, 2])
-        with left:
-            saved = "  ·  Saved" if r["id"] in st.session_state["saved"] else ""
-            name, color = platform_of(r.get("source"))
-            st.markdown(f"**#{int(r['rank'])} · {r['title']}**{saved}")
-            if "pareto_tier" in r:
-                st.caption(f"Pareto tier {int(r['pareto_tier'])}")
+        st.markdown(
+            f"<div class='nest-swatch'>{kind.upper()} · {area.upper()}</div>",
+            unsafe_allow_html=True,
+        )
+        if badge:
+            st.markdown(f"<div class='nest-kicker'>{badge}</div>", unsafe_allow_html=True)
+        st.markdown(f"**{row['title']}**")
+        st.caption(" · ".join(part for part in (kind, area, avail) if part))
+        st.markdown(commute_chips(row), unsafe_allow_html=True)
+        st.markdown(
+            f"<div class='nest-price'>{row['monthly_rent_dkk']:,.0f} DKK</div>"
+            f"<div class='nest-muted'>/ month · {row['room_size_m2']} m² · score {row['score']:.0f}</div>",
+            unsafe_allow_html=True,
+        )
+        with st.expander("See detail"):
+            name, color = platform_of(row.get("source"))
             if name:
-                st.badge(name, color=color, help="Rental platform")
-            st.caption(
-                f"{r['address']} · {r['type']} · {r['room_size_m2']} m² · "
-                f"available {r['available_from']}"
+                st.badge(name, color=color)
+            st.write(google_line(row))
+            st.write(row["explanation"])
+            render_actions(row, rating_fill, "card")
+
+
+def render_featured(row: pd.Series, rating_fill: float) -> None:
+    area = str(row.get("area") or "")
+    kind = str(row.get("type") or "")
+    with st.container(border=True):
+        photo, body, actions = st.columns([1.1, 2.4, 1])
+        with photo:
+            st.markdown(
+                f"<div class='nest-swatch'>{kind.upper()}<br>{area.upper()}</div>",
+                unsafe_allow_html=True,
             )
-            mode_cols = st.columns(len(TRAVEL_MODES))
-            active = st.session_state["commute_mode"]
-            for col, mode in zip(mode_cols, TRAVEL_MODES):
-                label = MODE_LABEL[mode] + (" · commute" if mode == active else "")
-                col.metric(label, f"{r[f'{mode}_min']:.0f} min")
-            url = r.get("url")
-            if isinstance(url, str) and url.startswith("http") and name:
-                st.caption(f"[Open on {name}]({url})")
-            st.write(r["explanation"])
-        with mid:
-            score_label = "Save likelihood" if r["algorithm_used"] == "xgboost" else "Suitability"
-            st.metric(
-                score_label,
-                f"{r['score']:.0f} / 100",
-                help=(
-                    "Model estimate from previous Save/Reject feedback, not a guarantee."
-                    if r["algorithm_used"] == "xgboost"
-                    else None
-                ),
+        with body:
+            st.markdown(f"<div class='nest-kicker'>{kind} · {area}</div>", unsafe_allow_html=True)
+            st.markdown(
+                f"<div class='nest-title' style='font-size:1.55rem'>{row['title']}</div>",
+                unsafe_allow_html=True,
             )
-            if r.get("google_rating_missing"):
-                google = "Google rating: —"
-            else:
-                google = f"Google {r['google_rating']:.1f} ({int(r['google_rating_n'])} reviews)"
-            st.write(
-                f"**{r['monthly_rent_dkk']:,.0f} DKK**/month  \n"
-                f"{r['commute_min']:.0f} min to DTU · {r['dist_dtu_m'] / 1000:.1f} km  \n"
-                f"{google}"
+            st.markdown(
+                f"<div class='nest-price'>{row['monthly_rent_dkk']:,.0f} DKK/month</div>"
+                f"<div class='nest-muted'>{row['room_size_m2']} m² · score {row['score']:.0f}</div>",
+                unsafe_allow_html=True,
             )
-        with right:
-            features = model_feature_dict(r, rating_fill)
-            listing_key = str(r.get("url") or f"{r.get('source', '')}:{int(r['id'])}")
-            feedback_args = (int(r["id"]), listing_key, features)
-            st.button("Save", key=f"save_{r['id']}", on_click=log_feedback,
-                      args=(*feedback_args, "save"), width="stretch")
-            st.button("Reject", key=f"reject_{r['id']}", on_click=log_feedback,
-                      args=(*feedback_args, "reject"), width="stretch")
-            if pd.notna(r.get("lat")) and pd.notna(r.get("lon")):
-                st.link_button(
-                    "Google Maps",
-                    maps_directions_url(r["lat"], r["lon"], st.session_state["commute_mode"]),
-                    width="stretch",
-                    help="Directions to this listing. Travel mode follows the commute factor.",
-                )
+            st.markdown(commute_chips(row), unsafe_allow_html=True)
+            st.caption(google_line(row))
+        with actions:
+            st.caption("Best match" if int(row["rank"]) == 1 else f"Rank {int(row['rank'])}")
+            render_actions(row, rating_fill, "feature")
 
 
 def render_map(ranked: pd.DataFrame) -> None:
@@ -243,52 +412,144 @@ def render_map(ranked: pd.DataFrame) -> None:
     m["platform"] = m["source"].map(lambda s: platform_of(s)[0])
     listings_layer = pdk.Layer(
         "ScatterplotLayer", m, get_position="[lon, lat]", get_fill_color="color",
-        get_radius=40, radius_min_pixels=3, radius_max_pixels=8, pickable=True,
+        get_radius=40, radius_min_pixels=4, radius_max_pixels=8, pickable=True,
     )
     dtu = pd.DataFrame([{"lat": DTU[0], "lon": DTU[1], "title": "DTU"}])
     dtu_layer = pdk.Layer(
         "ScatterplotLayer", dtu, get_position="[lon, lat]",
-        get_fill_color=[30, 90, 220, 255], get_radius=50,
-        radius_min_pixels=4, radius_max_pixels=10, pickable=True,
+        get_fill_color=[225, 90, 74, 255], get_radius=70,
+        radius_min_pixels=5, radius_max_pixels=12, pickable=True,
     )
-    labels = pd.concat([m[["lon", "lat", "title"]], dtu], ignore_index=True)
+    labelled = m.nsmallest(6, "rank")[["lon", "lat", "title"]]
+    labels = pd.concat([labelled, dtu], ignore_index=True)
     label_layer = pdk.Layer(
         "TextLayer", labels, get_position="[lon, lat]", get_text="title",
-        get_size=12, get_color=[255, 255, 255, 230],
+        get_size=12, get_color=[255, 255, 255, 235],
         get_alignment_baseline="'bottom'", get_text_anchor="'middle'",
-        get_pixel_offset=[0, -10],
-        background=True, get_background_color=[0, 0, 0, 160], background_padding=[3, 1],
+        get_pixel_offset=[0, -12],
+        background=True, get_background_color=[40, 32, 28, 210], background_padding=[6, 3],
     )
-    view = pdk.ViewState(latitude=float(m["lat"].mean()), longitude=float(m["lon"].mean()), zoom=10.5)
+    view = pdk.ViewState(
+        latitude=float(m["lat"].mean()), longitude=float(m["lon"].mean()), zoom=11,
+    )
     times = " · ".join(f"{MODE_LABEL[mode]}: {{{mode}_min}} min" for mode in TRAVEL_MODES)
-    tooltip = {"html": "<b>{title}</b><br/>Platform: {platform}<br/>Score: {score_r}"
-                       "<br/>Rent: {monthly_rent_dkk} DKK"
-                       f"<br/>{times}"}
-    st.pydeck_chart(pdk.Deck(
-        layers=[listings_layer, dtu_layer, label_layer],
-        initial_view_state=view, tooltip=tooltip,
-    ))
-    st.caption("Blue = DTU. Listings: green = high score, red = low score.")
+    tooltip = {
+        "html": "<b>{title}</b><br/>Platform: {platform}<br/>Score: {score_r}"
+                "<br/>Rent: {monthly_rent_dkk} DKK"
+                f"<br/>{times}",
+    }
+    st.pydeck_chart(
+        pdk.Deck(
+            layers=[listings_layer, dtu_layer, label_layer],
+            initial_view_state=view, tooltip=tooltip, map_style=DARK_MAP,
+        ),
+        height=420,
+    )
+
+
+def render_check_group(title: str, options: list[str], counts: dict[str, int], prefix: str) -> None:
+    st.markdown(f"**{title}**")
+    for option in options:
+        left, right = st.columns([5, 1], vertical_alignment="center")
+        with left:
+            st.checkbox(option, key=f"discover_{prefix}_{option}")
+        with right:
+            st.markdown(
+                f"<div class='nest-count'>{counts.get(option, 0)}</div>",
+                unsafe_allow_html=True,
+            )
+
+
+def _date_input(column, label: str, key: str) -> None:
+    extra = {}
+    if key not in st.session_state:
+        extra["value"] = None
+    column.date_input(label, key=key, **extra)
+
+
+def render_filters(counts: dict) -> None:
+    title, reset = st.columns([3, 1], vertical_alignment="bottom")
+    title.markdown("### Filters")
+    reset.button("Reset", on_click=reset_filters, width="stretch")
+    st.text_input(
+        "Search", key="discover_query", placeholder="Search listings",
+        label_visibility="collapsed",
+    )
+    st.markdown("**Monthly Budget**")
+    low, high = st.session_state["rent_range"]
+    left, right = st.columns(2)
+    left.caption("Minimum DKK")
+    left.markdown(f"**{int(low):,}**")
+    right.caption("Maximum DKK")
+    right.markdown(f"**{int(high):,}**")
+    st.slider(
+        "Monthly budget", 1500, 15000, step=50, key="rent_range",
+        label_visibility="collapsed",
+    )
+    st.markdown("**Dates**")
+    from_col, to_col = st.columns(2)
+    _date_input(from_col, "From", "date_from")
+    _date_input(to_col, "To", "date_to")
+    st.markdown("**Commute to DTU (min)**")
+    if st.session_state.get("commute_mode") not in COMMUTE_ORDER:
+        st.session_state["commute_mode"] = "bike"
+    st.pills(
+        "Commute to DTU",
+        list(COMMUTE_ORDER),
+        format_func=MODE_LABEL.get,
+        key="commute_mode",
+        required=True,
+        label_visibility="collapsed",
+    )
+    st.markdown(
+        f"**Max Duration** <span class='nest-muted' style='float:right'>"
+        f"{int(st.session_state['max_commute'])} min</span>",
+        unsafe_allow_html=True,
+    )
+    st.slider(
+        "Max duration", 10, 120, step=5, key="max_commute",
+        label_visibility="collapsed",
+    )
+    render_check_group("Neighbourhood", list(NEIGHBOURHOODS), counts["Neighbourhood"], "area")
+    render_check_group("Room type", list(ROOM_TYPES), counts["Room type"], "room")
+    render_check_group(
+        "Property Facilities", list(PROPERTY_FACILITIES), counts["Property Facilities"], "property",
+    )
+    render_check_group(
+        "Nearby Facilities", list(NEARBY_FACILITIES), counts["Nearby Facilities"], "nearby",
+    )
+    st.caption(
+        "Nearby counts are listings with at least one OpenStreetMap place within 1 km. "
+        "Property facilities match words in the listing text. "
+        "Leave a group unchecked to keep every listing."
+    )
 
 
 def render_table(ranked: pd.DataFrame) -> None:
-    cols = ["rank", "title", "platform", "area", "type", "monthly_rent_dkk",
-            *[f"{mode}_min" for mode in TRAVEL_MODES],
-            "nearest_stop_m", "n_supermarkets_1km", "n_gyms_1km",
-            "google_rating", "google_rating_n", "google_rating_missing", "score"]
+    cols = [
+        "rank", "title", "platform", "area", "type", "monthly_rent_dkk",
+        *[f"{mode}_min" for mode in TRAVEL_MODES],
+        "nearest_stop_m", "n_supermarkets_1km", "n_gyms_1km", "n_cafes_1km", "n_parks_1km",
+        "google_rating", "google_rating_n", "google_rating_missing", "score",
+    ]
     show = ranked.copy()
     if "pareto_tier" in show:
         cols.insert(1, "pareto_tier")
     show["platform"] = show["source"].map(lambda s: platform_of(s)[0])
+    present = [col for col in cols if col in show.columns]
     st.dataframe(
-        show[cols], hide_index=True, width="stretch",
+        show[present], hide_index=True, width="stretch",
         column_config={
             "pareto_tier": "Pareto tier",
             "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f"),
             "monthly_rent_dkk": "Rent (DKK)",
             **{f"{mode}_min": f"{MODE_LABEL[mode]} (min)" for mode in TRAVEL_MODES},
-            "nearest_stop_m": "Nearest stop (m)", "n_supermarkets_1km": "Supermarkets ≤1 km",
-            "n_gyms_1km": "Gyms ≤1 km", "platform": "Platform",
+            "nearest_stop_m": "Nearest stop (m)",
+            "n_supermarkets_1km": "Supermarkets ≤1 km",
+            "n_gyms_1km": "Gyms ≤1 km",
+            "n_cafes_1km": "Cafes ≤1 km",
+            "n_parks_1km": "Parks ≤1 km",
+            "platform": "Platform",
             "google_rating": "Google rating",
             "google_rating_n": "Google reviews",
             "google_rating_missing": "Google rating missing",
@@ -297,8 +558,10 @@ def render_table(ranked: pd.DataFrame) -> None:
 
 
 def render_breakdown(top: pd.DataFrame) -> None:
-    st.write("Each bar shows how many of a listing's score points come from each criterion "
-             "(weight × normalised value).")
+    st.write(
+        "Each bar shows how many of a listing's score points come from each criterion "
+        "(weight × normalised value)."
+    )
     chart = top.copy()
     chart.index = [f"#{int(r)} {t[:28]}" for r, t in zip(chart["rank"], chart["title"])]
     chart = chart[[f"contrib_{c.key}" for c in CRITERIA]]
@@ -306,31 +569,63 @@ def render_breakdown(top: pd.DataFrame) -> None:
     st.bar_chart(chart)
 
 
-def render_compare(ranked: pd.DataFrame) -> None:
-    titles = dict(zip(ranked["id"], ranked["title"] + " (id " + ranked["id"].astype(str) + ")"))
-    picked = st.multiselect("Pick 2-3 listings to compare", list(titles), format_func=titles.get,
-                            max_selections=3)
-    if len(picked) < 2:
+def render_compare(ranked: pd.DataFrame, rating_fill: float) -> None:
+    st.markdown("<h1 class='nest-title'>Compare your picks</h1>", unsafe_allow_html=True)
+    if ranked.empty:
+        st.warning("No listings match the current filters.")
+        return
+    titles = dict(zip(ranked["id"], ranked["title"]))
+    valid = set(titles)
+    saved_ids = [i for i in ranked["id"] if i in st.session_state["saved"]]
+    if "compare_ids" not in st.session_state:
+        st.session_state["compare_ids"] = (saved_ids or ranked["id"].tolist())[:3]
+    else:
+        st.session_state["compare_ids"] = [i for i in st.session_state["compare_ids"] if i in valid][:3]
+    picked = st.multiselect(
+        "Selected homes",
+        list(titles),
+        format_func=titles.get,
+        max_selections=3,
+        key="compare_ids",
+    )
+    chosen = [i for i in picked if i in set(ranked["id"])]
+    if len(chosen) < 2:
         st.info("Select at least two listings.")
         return
-    sel = ranked[ranked["id"].isin(picked)].set_index("id")
-    table = pd.DataFrame(
-        {
-            "Rank": sel["rank"], "Score": sel["score"].round(0).astype(int),
-            "Rent (DKK/month)": sel["monthly_rent_dkk"], "Room size (m²)": sel["room_size_m2"],
-            "Type": sel["type"], "Area": sel["area"],
-            "Platform": sel["source"].map(lambda s: platform_of(s)[0]),
-            **{f"{MODE_LABEL[mode]} (min)": sel[f"{mode}_min"] for mode in TRAVEL_MODES},
-            "Distance to DTU (km)": (sel["dist_dtu_m"] / 1000).round(1),
-            "Nearest stop (m)": sel["nearest_stop_m"].astype(int),
-            "Supermarkets ≤1 km": sel["n_supermarkets_1km"], "Gyms ≤1 km": sel["n_gyms_1km"],
-            "Google rating": sel["google_rating"],
-            "Google reviews": sel["google_rating_n"],
-            "Google rating missing": sel["google_rating_missing"],
-        }
-    ).T
-    table.columns = [titles[i] for i in table.columns]
-    st.dataframe(table.astype(str), width="stretch")
+    st.markdown(
+        f"<div class='nest-kicker'>{len(chosen)} selected homes</div>",
+        unsafe_allow_html=True,
+    )
+    rows = [ranked[ranked["id"] == i].iloc[0] for i in chosen]
+    label, *cols = st.columns([1.1, *([1] * len(rows))])
+    label.markdown("")
+    for col, row in zip(cols, rows):
+        with col:
+            kind = str(row.get("type") or "")
+            area = str(row.get("area") or "")
+            st.markdown(f"<div class='nest-kicker'>{kind} · {area}</div>", unsafe_allow_html=True)
+            st.markdown(f"**{row['title']}**")
+    sections = [
+        ("Match score", lambda r: f"{r['score']:.0f}"),
+        ("Monthly rent", lambda r: f"{r['monthly_rent_dkk']:,.0f} DKK / month"),
+        ("Commute to DTU", lambda r: commute_chips(r)),
+        ("Room", lambda r: f"{r.get('type', '')} · {r.get('room_size_m2', '')} m²"),
+        ("Google", google_line),
+        (
+            "Amenities",
+            lambda r: ", ".join(name for name, on in property_flags(r).items() if on) or "—",
+        ),
+    ]
+    for name, getter in sections:
+        label, *cols = st.columns([1.1, *([1] * len(rows))])
+        label.markdown(f"<div class='nest-kicker'>{name}</div>", unsafe_allow_html=True)
+        for col, row in zip(cols, rows):
+            with col:
+                value = getter(row)
+                if name == "Commute to DTU":
+                    st.markdown(value, unsafe_allow_html=True)
+                else:
+                    st.write(value)
 
 
 def render_sensitivity(weights: dict[str, float], filters: dict) -> None:
@@ -338,9 +633,34 @@ def render_sensitivity(weights: dict[str, float], filters: dict) -> None:
              "Stable rankings should only change gradually.")
     label_to_key = {c.label: c.key for c in CRITERIA}
     label = st.selectbox("Criterion to vary", list(label_to_key))
-    n = st.session_state["top_n"]
-    table = sensitivity(st.session_state["df"], weights, label_to_key[label], top_n=n, **filters)
+    table = sensitivity(
+        st.session_state["df"], weights, label_to_key[label],
+        top_n=st.session_state["top_n"], **filters,
+    )
     st.dataframe(table, width="stretch")
+
+
+def render_nav() -> None:
+    saved_n = len(st.session_state["saved"])
+    st.markdown(
+        "<div class='nest-brand'>NEST<span class='nest-city'>COPENHAGEN</span></div>",
+        unsafe_allow_html=True,
+    )
+    discover, compare, saved, _gap = st.columns([1, 1, 1, 2])
+    pages = (
+        (discover, "discover", "Discover"),
+        (compare, "compare", "Compare"),
+        (saved, "saved", f"Saved {saved_n}"),
+    )
+    for column, key, label in pages:
+        with column:
+            column.button(
+                label,
+                key=f"nav_{key}",
+                type="primary" if st.session_state["page"] == key else "secondary",
+                on_click=lambda page=key: st.session_state.__setitem__("page", page),
+                width="stretch",
+            )
 
 
 def load_frame(
@@ -370,205 +690,212 @@ def load_frame(
         listing_source = "Synthetic listings"
 
     featured_json, feature_source = load_features(raw, use_osm, access_id, google_key)
-    df = pd.read_json(io.StringIO(featured_json))
+    frame = pd.read_json(io.StringIO(featured_json))
+    mode = st.session_state.get("commute_mode", "bike")
+    if mode not in TRAVEL_MODES:
+        mode = "bike"
+    frame["commute_min"] = frame[f"{mode}_min"]
+    frame["commute_mode"] = mode
+    return frame, listing_source, feature_source
+
+
+def render_settings(df_holder: dict) -> None:
+    st.header("Settings")
+    st.caption("API keys, ranking algorithm, and weights. The Discover page keeps the housing filters.")
+    st.subheader("Algorithm")
+    st.radio(
+        "Ranking algorithm",
+        list(ALGORITHMS),
+        format_func=ALGO_LABEL.get,
+        key="algorithm",
+        help="Pareto ranks non-dominated listings first, then uses the weights below within each tier. "
+             "XGBoost learns from Save/Reject feedback and uses weighted ranking until enough feedback is available.",
+    )
+    st.checkbox(
+        "Live listings from KKIK, s.dk, pks.dk",
+        key="use_live",
+        help="Firecrawl scrapes those sites. Set FIRECRAWL_API_KEY, or paste a key below.",
+    )
+    if "firecrawl_key" not in st.session_state:
+        st.session_state["firecrawl_key"] = api_key_from_env()
+    st.text_input("Firecrawl API key", type="password", key="firecrawl_key")
+    if "rejseplanen_key" not in st.session_state:
+        st.session_state["rejseplanen_key"] = access_id_from_env()
+    st.text_input(
+        "Rejseplanen accessId",
+        type="password",
+        key="rejseplanen_key",
+        help="Trip search from each listing to DTU, departing 08:00 on the next weekday. "
+             "Set REJSEPLANEN_ACCESS_ID, or paste the accessId from labs.rejseplanen.dk.",
+    )
+    if "google_key" not in st.session_state:
+        st.session_state["google_key"] = google_key_from_env()
+    st.text_input(
+        "Google Maps API key",
+        type="password",
+        key="google_key",
+        help="Places API (New) text search for each listing's star rating and review count. "
+             "Set GOOGLE_MAPS_API_KEY, or paste a key here. Enable billing on the key.",
+    )
+    if st.button("Refresh live listings", width="stretch"):
+        st.session_state["force_live"] = True
+        load_live.clear()
+        st.rerun()
+    use_osm = st.checkbox(
+        "Use live route data (OSRM + Rejseplanen)",
+        value=True,
+        help="Walk, bike and car times come from OSRM. "
+             "Transit times come from Rejseplanen when an accessId is set. "
+             "POIs come from Overpass.",
+    )
+    force_live = st.session_state.pop("force_live", False)
+    df, listing_source, feature_source = load_frame(
+        st.session_state["use_live"],
+        st.session_state["firecrawl_key"],
+        use_osm,
+        st.session_state["rejseplanen_key"],
+        st.session_state["google_key"],
+        force_live,
+    )
+    st.session_state["df"] = df
+    df_holder["df"] = df
+    st.caption(listing_source)
+    st.caption(feature_source)
+    if st.session_state["algorithm"] in ("weighted", "pareto"):
+        st.subheader("Weights")
+        if st.session_state["algorithm"] == "pareto":
+            st.caption("Weights order listings within each Pareto tier (0-10).")
+        else:
+            st.caption("Weights for weighted sum (0-10). Edit any of them.")
+        for criterion in CRITERIA:
+            st.slider(criterion.label, 0, 10, key=f"w_{criterion.key}")
+    st.multiselect(
+        "Platforms (empty = all)",
+        sorted(df["source"].dropna().unique()),
+        format_func=lambda s: platform_of(s)[0],
+        key="sources",
+    )
+    st.slider("Shortlist size", 3, 10, key="top_n")
+    st.button("Reset preferences", on_click=reset_controls, width="stretch")
+    st.divider()
+    st.caption(
+        f"Saved: {len(st.session_state['saved'])} · "
+        f"Rejected: {len(st.session_state['rejected'])}"
+    )
+    st.button("Clear saved / rejected", on_click=clear_feedback, width="stretch")
+
+
+def _median_caption(ranked: pd.DataFrame) -> None:
     mode = st.session_state["commute_mode"]
-    df["commute_min"] = df[f"{mode}_min"]
-    df["commute_mode"] = mode
-    return df, listing_source, feature_source
+    bits = [
+        f"{MODE_LABEL[name].lower()} {ranked[f'{name}_min'].median():.0f} min"
+        for name in TRAVEL_MODES
+    ]
+    st.caption(
+        f"Medians among these {len(ranked)} matches, not one room: "
+        + ", ".join(bits)
+        + f". Rent {ranked['monthly_rent_dkk'].median():,.0f} DKK. "
+        + f"Commute factor: {MODE_LABEL[mode].lower()}."
+    )
 
 
-# --------------------------------------------------------------------------
-# Main
-# --------------------------------------------------------------------------
+def render_discover(df: pd.DataFrame, ranked: pd.DataFrame, weights: dict, filters: dict) -> None:
+    counts = facet_counts(df)
+    filters_col, content_col = st.columns([1, 2.6], gap="large")
+    with filters_col:
+        render_filters(counts)
+    with content_col:
+        if ranked.empty:
+            st.markdown("<h1 class='nest-title'>0 places that fit your life</h1>", unsafe_allow_html=True)
+            st.warning("No listings match these filters. Widen the budget or the commute limit.")
+            return
+        st.markdown(
+            f"<h1 class='nest-title'>{len(ranked)} places that fit your life</h1>",
+            unsafe_allow_html=True,
+        )
+        status = str(ranked["ranking_status"].iloc[0])
+        if status and status != "Weighted sum ranking.":
+            st.caption(status)
+        _median_caption(ranked)
+        render_map(ranked)
+        rating_fill = google_rating_fill(df)
+        render_featured(ranked.iloc[0], rating_fill)
+        head, count = st.columns([3, 1], vertical_alignment="bottom")
+        head.markdown("<h2 class='nest-title' style='font-size:1.7rem'>Recommended for you</h2>", unsafe_allow_html=True)
+        count.markdown(
+            f"<div class='nest-muted' style='text-align:right'>{len(ranked)} homes</div>",
+            unsafe_allow_html=True,
+        )
+        top = ranked.head(st.session_state["top_n"])
+        cheapest = top.loc[top["monthly_rent_dkk"].idxmin(), "id"]
+        records = list(top.iterrows())
+        for start in range(0, len(records), 3):
+            columns = st.columns(3)
+            for column, (_, row) in zip(columns, records[start:start + 3]):
+                with column:
+                    render_place_card(row, rating_fill, cheapest)
+        with st.expander("Why this ranking?"):
+            if top["algorithm_used"].iloc[0] == "xgboost":
+                st.write("XGBoost estimates save preference from feedback; it does not produce weighted factor contributions.")
+            else:
+                render_breakdown(top)
+        with st.expander("All matches"):
+            render_table(ranked)
+        with st.expander("Weighted sensitivity"):
+            render_sensitivity(weights, filters)
+
+
+def render_saved(df: pd.DataFrame) -> None:
+    st.markdown("<h1 class='nest-title'>Saved homes</h1>", unsafe_allow_html=True)
+    saved = df[df["id"].isin(st.session_state["saved"])]
+    if saved.empty:
+        st.info("No saved homes yet. Save a listing from Discover.")
+        return
+    rating_fill = google_rating_fill(df)
+    records = list(saved.iterrows())
+    for start in range(0, len(records), 3):
+        columns = st.columns(3)
+        for column, (_, row) in zip(columns, records[start:start + 3]):
+            with column:
+                with st.container(border=True):
+                    st.markdown(f"**{row['title']}**")
+                    st.caption(f"{row.get('type', '')} · {row.get('area', '')}")
+                    st.markdown(
+                        f"<div class='nest-price'>{row['monthly_rent_dkk']:,.0f} DKK</div>",
+                        unsafe_allow_html=True,
+                    )
+                    render_actions(row, rating_fill, "saved")
+
+
 def main() -> None:
     init_state()
-
+    inject_css()
+    holder: dict = {}
     with st.sidebar:
-        st.header("Your preferences")
-        st.subheader("Algorithm")
-        st.radio(
-            "Ranking algorithm",
-            list(ALGORITHMS),
-            format_func=ALGO_LABEL.get,
-            key="algorithm",
-            help="Pareto ranks non-dominated listings first, then uses the weights below within each tier. "
-                 "XGBoost learns from Save/Reject feedback and uses weighted ranking until enough feedback is available.",
-        )
-        st.subheader("Get to DTU")
-        st.checkbox(
-            "Live listings from KKIK, s.dk, pks.dk",
-            key="use_live",
-            help="Firecrawl scrapes those sites. Set FIRECRAWL_API_KEY, or paste a key below.",
-        )
-        if "firecrawl_key" not in st.session_state:
-            st.session_state["firecrawl_key"] = api_key_from_env()
-        st.text_input("Firecrawl API key", type="password", key="firecrawl_key")
-        if "rejseplanen_key" not in st.session_state:
-            st.session_state["rejseplanen_key"] = access_id_from_env()
-        st.text_input(
-            "Rejseplanen accessId",
-            type="password",
-            key="rejseplanen_key",
-            help="Trip search from each listing to DTU, departing 08:00 on the next weekday. "
-                 "Set REJSEPLANEN_ACCESS_ID, or paste the accessId from labs.rejseplanen.dk.",
-        )
-        if "google_key" not in st.session_state:
-            st.session_state["google_key"] = google_key_from_env()
-        st.text_input(
-            "Google Maps API key",
-            type="password",
-            key="google_key",
-            help="Places API (New) text search for each listing's star rating and review count. "
-                 "Set GOOGLE_MAPS_API_KEY, or paste a key here. Enable billing on the key.",
-        )
-        if st.button("Refresh live listings", width="stretch"):
-            st.session_state["force_live"] = True
-            load_live.clear()
-            st.rerun()
-
-        use_osm = st.checkbox("Use live route data (OSRM + Rejseplanen)", value=True,
-                              help="Walk, bike and car times come from OSRM. "
-                                   "Transit times come from Rejseplanen when an accessId is set. "
-                                   "POIs come from Overpass.")
-        force_live = st.session_state.pop("force_live", False)
-        df, listing_source, feature_source = load_frame(
-            st.session_state["use_live"],
-            st.session_state["firecrawl_key"],
-            use_osm,
-            st.session_state["rejseplanen_key"],
-            st.session_state["google_key"],
-            force_live,
-        )
-        st.session_state["df"] = df
-        st.caption(listing_source)
-        st.caption(feature_source)
-
-        st.subheader("Factors")
-        st.radio(
-            "Commute",
-            list(TRAVEL_MODES),
-            format_func=MODE_LABEL.get,
-            horizontal=True,
-            key="commute_mode",
-            help="Which travel time the commute factor and the time limit use.",
-        )
-        if st.session_state["algorithm"] in ("weighted", "pareto"):
-            if st.session_state["algorithm"] == "pareto":
-                st.caption("Weights order listings within each Pareto tier (0-10).")
-            else:
-                st.caption("Weights for weighted sum (0-10). Edit any of them.")
-            for c in CRITERIA:
-                st.slider(c.label, 0, 10, key=f"w_{c.key}")
-
-        st.subheader("Hard constraints")
-        st.slider("Max monthly rent (DKK)", 2000, 12000, step=100, key="max_rent")
-        mode_label = MODE_LABEL[st.session_state["commute_mode"]]
-        st.slider(f"Max {mode_label.lower()} to DTU (min)", 10, 120, step=5, key="max_commute")
-        st.multiselect("Areas (empty = all)", sorted(df["area"].dropna().unique()), key="areas")
-        st.multiselect(
-            "Platforms (empty = all)",
-            sorted(df["source"].dropna().unique()),
-            format_func=lambda s: platform_of(s)[0],
-            key="sources",
-        )
-
-        st.slider("Shortlist size", 3, 10, key="top_n")
-        st.button("Reset preferences", on_click=reset_controls, width="stretch")
-
-        st.divider()
-        st.caption(f"Saved: {len(st.session_state['saved'])} · "
-                   f"Rejected: {len(st.session_state['rejected'])}")
-        st.button("Clear saved / rejected", on_click=clear_feedback, width="stretch")
-        if st.session_state["saved"]:
-            with st.expander("Saved listings"):
-                for _, r in df[df["id"].isin(st.session_state["saved"])].iterrows():
-                    st.write(
-                        f"{r['title']} · {platform_of(r.get('source'))[0]}"
-                        f" · {r['monthly_rent_dkk']:,} DKK"
-                    )
-
+        render_settings(holder)
+    df = holder["df"]
+    mode = st.session_state["commute_mode"]
+    if mode not in TRAVEL_MODES:
+        mode = "bike"
+        st.session_state["commute_mode"] = mode
+    df = df.copy()
+    df["commute_min"] = df[f"{mode}_min"]
+    df["commute_mode"] = mode
+    st.session_state["df"] = df
+    render_nav()
     weights = {c.key: st.session_state[f"w_{c.key}"] for c in CRITERIA}
-    filters = {
-        "max_rent": st.session_state["max_rent"],
-        "max_commute": st.session_state["max_commute"],
-        "areas": st.session_state["areas"] or None,
-        "sources": st.session_state["sources"] or None,
-        "exclude_ids": set(st.session_state["rejected"]) or None,
-    }
+    filters = current_filters(df)
+    if st.session_state["page"] == "saved":
+        render_saved(df)
+        return
     feedback = pd.read_csv(FEEDBACK_CSV) if FEEDBACK_CSV.exists() else None
     ranked = rank_listings(
-        df,
-        weights,
-        algorithm=st.session_state["algorithm"],
-        feedback=feedback,
-        **filters,
+        df, weights, algorithm=st.session_state["algorithm"], feedback=feedback, **filters,
     )
-
-    st.title("Student Accommodation Recommender")
-    st.caption("Housing near DTU. Walk, bike, car and transit times are on each card. "
-               "Ranking uses the selected algorithm. Commute is one factor: "
-               "the sidebar choice picks which time that factor and the time limit use.")
-
-    if ranked.empty:
-        if st.session_state["algorithm"] == "xgboost":
-            st.caption("XGBoost uses weighted ranking until enough saved/rejected feedback is available.")
-        st.warning("No listings match your constraints. Try raising the rent or commute limits.")
+    if st.session_state["page"] == "compare":
+        render_compare(ranked, google_rating_fill(df))
         return
-
-    if st.session_state["algorithm"] in ("xgboost", "pareto"):
-        if ranked["algorithm_used"].iloc[0] == "xgboost":
-            st.success(ranked["ranking_status"].iloc[0])
-        elif ranked["algorithm_used"].iloc[0] == "pareto":
-            st.info(ranked["ranking_status"].iloc[0])
-        else:
-            st.info(ranked["ranking_status"].iloc[0])
-
-    mode = st.session_state["commute_mode"]
-    mode_metrics = st.columns(len(TRAVEL_MODES))
-    for col, name in zip(mode_metrics, TRAVEL_MODES):
-        label = f"Median {MODE_LABEL[name].lower()}"
-        if name == mode:
-            label += " · commute factor"
-        col.metric(
-            label,
-            f"{ranked[f'{name}_min'].median():.0f} min",
-            help="Median over listings that pass the current filters. A single room is shown on its card.",
-        )
-    st.caption(
-        f"Median to DTU among the {len(ranked)} listings that pass your filters, not the time of one room."
-    )
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Matching listings", f"{len(ranked)} / {len(df)}", help="Passed filters / all loaded listings.")
-    c2.metric("Median rent (matches)", f"{ranked['monthly_rent_dkk'].median():,.0f} DKK")
-    c3.metric(
-        f"Commute factor median ({MODE_LABEL[mode].lower()})",
-        f"{ranked['commute_min'].median():.0f} min",
-        help="Same number as the commute-factor median above.",
-    )
-
-    top = ranked.head(st.session_state["top_n"])
-    st.subheader(f"Top {len(top)} recommendations")
-    rating_fill = google_rating_fill(df)
-    for _, r in top.iterrows():
-        render_card(r, rating_fill)
-
-    tab_map, tab_table, tab_why, tab_cmp, tab_sens = st.tabs(
-        ["Map", "All matches", "Why this ranking?", "Compare", "Weighted sensitivity"]
-    )
-    with tab_map:
-        render_map(ranked)
-    with tab_table:
-        render_table(ranked)
-    with tab_why:
-        if top["algorithm_used"].iloc[0] == "xgboost":
-            st.write("XGBoost estimates save preference from feedback; it does not produce weighted factor contributions.")
-        else:
-            render_breakdown(top)
-    with tab_cmp:
-        render_compare(ranked)
-    with tab_sens:
-        render_sensitivity(weights, filters)
+    render_discover(df, ranked, weights, filters)
 
 
 main()

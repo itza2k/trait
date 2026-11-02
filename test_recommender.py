@@ -181,3 +181,15 @@ def test_pareto_ranks_non_dominated_listings_before_weighted_ordering():
     assert ranked["pareto_tier"].tolist() == [1, 1, 2]
     assert ranked["score"].tolist() == [100.0, 0.0, 50.0]
     assert set(ranked["algorithm_used"]) == {"pareto"}
+
+
+def test_budget_and_search_filters_keep_full_dataset_normalisation():
+    df = sample_listings()
+    df["address"] = df["title"]
+    df["type"] = "Studio"
+    weights = {"rent": 1, "commute": 1, "transport": 0, "supermarkets": 0, "gyms": 0, "google": 0}
+
+    ranked = rank_listings(df, weights, 12000, 120, min_rent=3500, query="Listing 3")
+
+    assert ranked["id"].tolist() == [3]
+    assert ranked["score"].iloc[0] < 100

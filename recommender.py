@@ -188,6 +188,11 @@ def _training_examples(feedback: pd.DataFrame | None) -> tuple[
     latest: dict[tuple[str, str], tuple[tuple[float, ...], int]] = {}
     for _, record in feedback.iterrows():
         action = str(record.get("action", "")).lower()
+        user_id = str(record.get("user_id", ""))
+        listing_key = str(record.get("listing_key", record.get("listing_id", "")))
+        if action == "clear":
+            latest.pop((user_id, listing_key), None)
+            continue
         if action not in {"save", "reject"}:
             continue
         try:
@@ -197,8 +202,6 @@ def _training_examples(feedback: pd.DataFrame | None) -> tuple[
             continue
         if not all(isfinite(value) for value in row):
             continue
-        user_id = str(record.get("user_id", ""))
-        listing_key = str(record.get("listing_key", record.get("listing_id", "")))
         latest[(user_id, listing_key)] = (row, int(action == "save"))
 
     examples = tuple(latest.values())
@@ -316,8 +319,13 @@ def rank_listings(
     areas: list[str] | None = None,
     sources: list[str] | None = None,
     exclude_ids: set[int] | None = None,
+    facet_ids: set | None = None,
     algorithm: str = "weighted",
     feedback: pd.DataFrame | None = None,
+    min_rent: float = 0,
+    query: str | None = None,
+    available_from: str | None = None,
+    available_to: str | None = None,
 ) -> pd.DataFrame:
     """Filter, score and rank listings; returns a DataFrame sorted best-first."""
     w = normalise_weights(weights)
@@ -342,6 +350,26 @@ def rank_listings(
         mask &= scored["source"].isin(sources)
     if exclude_ids:
         mask &= ~scored["id"].isin(exclude_ids)
+    if facet_ids is not None:
+        mask &= scored["id"].isin(facet_ids)
+    if min_rent:
+        mask &= scored["monthly_rent_dkk"] >= min_rent
+    needle = (query or "").strip().casefold()
+    if needle:
+        blob = None
+        for column in ("title", "address", "area", "type"):
+            if column not in scored.columns:
+                continue
+            part = scored[column].fillna("").astype(str)
+            blob = part if blob is None else blob + " " + part
+        if blob is not None:
+            mask &= blob.str.casefold().str.contains(needle, regex=False)
+    if (available_from or available_to) and "available_from" in scored.columns:
+        dates = pd.to_datetime(scored["available_from"], errors="coerce")
+        if available_from:
+            mask &= dates.isna() | (dates >= pd.Timestamp(available_from))
+        if available_to:
+            mask &= dates.isna() | (dates <= pd.Timestamp(available_to))
 
     out = scored[mask].copy()
     if algorithm_used == "pareto":
