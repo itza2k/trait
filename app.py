@@ -4,6 +4,7 @@ Run:  streamlit run app.py
 """
 from __future__ import annotations
 
+import html
 import io
 import json
 import uuid
@@ -22,7 +23,9 @@ from facets import (
     ROOM_TYPES,
     facet_counts,
     facet_ids,
+    neighbourhoods_of,
     property_flags,
+    room_types_of,
 )
 from generate_data import main as generate_listings
 from google_ratings import api_key_from_env as google_key_from_env
@@ -242,6 +245,33 @@ h1.nest-title, .nest-title {
 }
 .nest-price { font-family: "Source Serif 4", Georgia, serif; font-size: 1.35rem; color: #1c1917; }
 .nest-count { text-align: right; color: #9ca3af; font-size: 0.85rem; padding-top: 0.45rem; }
+.cmp { border: 1px solid #efeae4; border-radius: 18px; overflow: hidden; background: #fff; margin-top: 0.6rem; }
+.cmp-row { display: grid; border-top: 1px solid #f3efe9; }
+.cmp-row:first-child { border-top: 0; }
+.cmp-label {
+  background: #faf6f2; color: #a8a29e; font-size: 0.72rem; letter-spacing: 0.08em;
+  font-weight: 650; text-transform: uppercase; padding: 1.15rem 1rem;
+  display: flex; align-items: center;
+}
+.cmp-cell { padding: 1.05rem 0.9rem; text-align: center; border-left: 1px solid #f3efe9; }
+.cmp-home { text-align: left; }
+.cmp-home .nest-swatch { min-height: 112px; margin-bottom: 0.7rem; }
+.cmp-name { font-weight: 650; font-size: 1.02rem; color: #1c1917; margin-top: 0.15rem; }
+.cmp-score, .cmp-rent { font-family: "Source Serif 4", Georgia, serif; color: #1c1917; }
+.cmp-score { font-size: 2rem; }
+.cmp-rent { font-size: 1.45rem; }
+.cmp-rent small { font-family: Inter, sans-serif; font-size: 0.75rem; color: #a8a29e; font-weight: 500; }
+.cmp-label.cmp-amenity-label { display: block; }
+.cmp-section { margin-bottom: 0.85rem; }
+.cmp-amenity-pad { height: 0.72rem; margin-bottom: 0.85rem; }
+.cmp-amenity-name {
+  text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 0.92rem;
+  color: #57534e; line-height: 1.9rem;
+}
+.cmp-mark { font-size: 1.05rem; line-height: 1.9rem; }
+.cmp-yes { color: #1f9d55; }
+.cmp-no { color: #d6d3d1; }
+.cmp-loc { min-height: 220px; border-radius: 0 0 0 18px; }
 [data-testid="stDeckGlJsonChart"] { border-radius: 18px; overflow: hidden; }
 [data-testid="stSidebar"] { background: #ffffff; }
 </style>
@@ -569,7 +599,115 @@ def render_breakdown(top: pd.DataFrame) -> None:
     st.bar_chart(chart)
 
 
+COMPARE_AMENITIES: dict[str, tuple[str, ...]] = {
+    "Private bathroom": ("private bathroom", "private bath", "eget bad"),
+    "Washing machine": ("washing machine", "vaskemaskine", "washer"),
+    "Air conditioning": ("air conditioning", "aircondition", "klimaanlæg", "klima"),
+    "Furnished": ("furnished", "møbleret", "moebleret"),
+    "Outdoor space": ("outdoor", "balcony", "altan", "terrace", "terrasse"),
+}
+
+
+def _compare_amenity_flags(row: pd.Series) -> dict[str, bool]:
+    parts = [row.get("title"), row.get("type"), row.get("area"), row.get("address")]
+    text = " ".join(
+        "" if part is None or (isinstance(part, float) and pd.isna(part)) else str(part)
+        for part in parts
+    ).casefold()
+    return {name: any(needle in text for needle in needles) for name, needles in COMPARE_AMENITIES.items()}
+
+
+def _first_named(found: set[str], order: dict) -> str:
+    for name in order:
+        if name in found:
+            return name
+    return ""
+
+
+def _room_chips(row: pd.Series) -> str:
+    chips = []
+    kind = _first_named(room_types_of(row), ROOM_TYPES) or str(row.get("type") or "")
+    if kind:
+        chips.append(kind)
+    size = row.get("room_size_m2")
+    if size is not None and not (isinstance(size, float) and pd.isna(size)):
+        chips.append(f"{int(size)} m²")
+    if property_flags(row).get("Private Bathroom"):
+        chips.append("Private bath")
+    return "".join(f"<span class='nest-chip'>{html.escape(chip)}</span>" for chip in chips)
+
+
+def _compare_map(rows: list[pd.Series]) -> None:
+    """Dark map of the picked homes. Identical addresses are nudged apart for reading."""
+    records = []
+    seen: dict[tuple[float, float], int] = {}
+    for row in rows:
+        if pd.isna(row.get("lat")) or pd.isna(row.get("lon")):
+            continue
+        key = (round(float(row["lat"]), 4), round(float(row["lon"]), 4))
+        slot = seen.get(key, 0)
+        seen[key] = slot + 1
+        records.append({
+            "lat": float(row["lat"]),
+            "lon": float(row["lon"]),
+            "title": str(row["title"]),
+            "oy": -18 - slot * 28,
+        })
+    if not records:
+        st.caption("These listings have no coordinates.")
+        return
+    homes = pd.DataFrame(records)
+    homes["color"] = [[225, 90, 74, 255]] * len(homes)
+    dtu = pd.DataFrame([{"lat": DTU[0], "lon": DTU[1], "title": "DTU"}])
+    lat_span = max(homes["lat"].max(), DTU[0]) - min(homes["lat"].min(), DTU[0])
+    lon_span = max(homes["lon"].max(), DTU[1]) - min(homes["lon"].min(), DTU[1])
+    span = max(lat_span, lon_span * 1.6, 0.004)
+    zoom = min(14.5, max(12.0, 13.2 - (span - 0.004) * 80))
+    view = pdk.ViewState(
+        latitude=float(pd.concat([homes["lat"], dtu["lat"]]).mean()),
+        longitude=float(pd.concat([homes["lon"], dtu["lon"]]).mean()),
+        zoom=zoom,
+    )
+    st.pydeck_chart(
+        pdk.Deck(
+            layers=[
+                pdk.Layer(
+                    "ScatterplotLayer", homes, get_position="[lon, lat]",
+                    get_fill_color="color", get_radius=60,
+                    radius_min_pixels=5, radius_max_pixels=8,
+                ),
+                pdk.Layer(
+                    "ScatterplotLayer", dtu, get_position="[lon, lat]",
+                    get_fill_color=[37, 99, 235, 255], get_radius=70,
+                    radius_min_pixels=5, radius_max_pixels=9,
+                ),
+                pdk.Layer(
+                    "TextLayer", homes, get_position="[lon, lat]", get_text="title",
+                    get_size=13, get_color=[255, 255, 255, 255],
+                    get_alignment_baseline="'center'", get_text_anchor="'middle'",
+                    get_pixel_offset="[0, oy]",
+                    background=True, get_background_color=[225, 90, 74, 235],
+                    background_padding=[8, 4],
+                ),
+                pdk.Layer(
+                    "TextLayer", dtu, get_position="[lon, lat]", get_text="title",
+                    get_size=13, get_color=[255, 255, 255, 255],
+                    get_alignment_baseline="'center'", get_text_anchor="'middle'",
+                    get_pixel_offset=[0, -16],
+                    background=True, get_background_color=[37, 99, 235, 235],
+                    background_padding=[8, 4],
+                ),
+            ],
+            initial_view_state=view,
+            map_style=DARK_MAP,
+            tooltip={"text": "{title}"},
+        ),
+        height=280,
+    )
+
+
 def render_compare(ranked: pd.DataFrame, rating_fill: float) -> None:
+    del rating_fill
     st.markdown("<h1 class='nest-title'>Compare your picks</h1>", unsafe_allow_html=True)
     if ranked.empty:
         st.warning("No listings match the current filters.")
@@ -592,40 +730,73 @@ def render_compare(ranked: pd.DataFrame, rating_fill: float) -> None:
     if len(chosen) < 2:
         st.info("Select at least two listings.")
         return
-    st.markdown(
-        f"<div class='nest-kicker'>{len(chosen)} selected homes</div>",
-        unsafe_allow_html=True,
-    )
     rows = [ranked[ranked["id"] == i].iloc[0] for i in chosen]
-    label, *cols = st.columns([1.1, *([1] * len(rows))])
-    label.markdown("")
-    for col, row in zip(cols, rows):
-        with col:
-            kind = str(row.get("type") or "")
-            area = str(row.get("area") or "")
-            st.markdown(f"<div class='nest-kicker'>{kind} · {area}</div>", unsafe_allow_html=True)
-            st.markdown(f"**{row['title']}**")
-    sections = [
-        ("Match score", lambda r: f"{r['score']:.0f}"),
-        ("Monthly rent", lambda r: f"{r['monthly_rent_dkk']:,.0f} DKK / month"),
-        ("Commute to DTU", lambda r: commute_chips(r)),
-        ("Room", lambda r: f"{r.get('type', '')} · {r.get('room_size_m2', '')} m²"),
-        ("Google", google_line),
-        (
-            "Amenities",
-            lambda r: ", ".join(name for name, on in property_flags(r).items() if on) or "—",
-        ),
+    grid = "grid-template-columns: 168px " + " ".join(["1fr"] * len(rows))
+
+    def cells(label: str, values: list[str], label_class: str = "") -> str:
+        body = "".join(f"<div class='cmp-cell'>{value}</div>" for value in values)
+        extra = f" {label_class}" if label_class else ""
+        return (
+            f"<div class='cmp-row' style='{grid}'>"
+            f"<div class='cmp-label{extra}'>{label}</div>{body}</div>"
+        )
+
+    heads = []
+    for row in rows:
+        kind = _first_named(room_types_of(row), ROOM_TYPES) or str(row.get("type") or "")
+        place = _first_named(neighbourhoods_of(row), NEIGHBOURHOODS) or str(row.get("area") or "")
+        kicker = " · ".join(part for part in (kind, place) if part)
+        heads.append(
+            "<div class='cmp-home'>"
+            "<div class='nest-swatch'></div>"
+            f"<div class='nest-kicker'>{html.escape(kicker)}</div>"
+            f"<div class='cmp-name'>{html.escape(str(row['title']))}</div>"
+            "</div>"
+        )
+    score = [f"<div class='cmp-score'>{row['score']:.0f}</div>" for row in rows]
+    rent = [
+        f"<div class='cmp-rent'>{row['monthly_rent_dkk']:,.0f} DKK <small>/ month</small></div>"
+        for row in rows
     ]
-    for name, getter in sections:
-        label, *cols = st.columns([1.1, *([1] * len(rows))])
-        label.markdown(f"<div class='nest-kicker'>{name}</div>", unsafe_allow_html=True)
-        for col, row in zip(cols, rows):
-            with col:
-                value = getter(row)
-                if name == "Commute to DTU":
-                    st.markdown(value, unsafe_allow_html=True)
-                else:
-                    st.write(value)
+    commute = [
+        "".join(
+            f"<span class='nest-chip'>{MODE_LABEL[mode]} {row[f'{mode}_min']:.0f} min</span>"
+            for mode in ("walk", "bike", "transit")
+        )
+        for row in rows
+    ]
+    rooms = [_room_chips(row) for row in rows]
+    parts = [
+        "<div class='cmp'>",
+        cells(f"<span class='nest-kicker'>{len(rows)} selected homes</span>", heads),
+        cells("Match score", score),
+        cells("Monthly rent", rent),
+        cells("Commute to DTU", commute),
+        cells("Room details", rooms),
+    ]
+    names = "".join(
+        f"<div class='cmp-amenity-name'>{html.escape(name)}</div>" for name in COMPARE_AMENITIES
+    )
+    mark_cols = []
+    for row in rows:
+        on = _compare_amenity_flags(row)
+        marks = "".join(
+            f"<div class='cmp-mark {'cmp-yes' if on[name] else 'cmp-no'}'>{'✓' if on[name] else '×'}</div>"
+            for name in COMPARE_AMENITIES
+        )
+        mark_cols.append(f"<div class='cmp-amenity-pad'></div>{marks}")
+    parts.append(cells(
+        f"<div class='cmp-section'>Amenities</div>{names}",
+        mark_cols,
+        "cmp-amenity-label",
+    ))
+    parts.append("</div>")
+    st.markdown("".join(parts), unsafe_allow_html=True)
+    label, board = st.columns([0.72, 3.2], gap="small")
+    with label:
+        st.markdown("<div class='cmp-label cmp-loc'>Locations</div>", unsafe_allow_html=True)
+    with board:
+        _compare_map(rows)
 
 
 def render_sensitivity(weights: dict[str, float], filters: dict) -> None:
@@ -775,7 +946,10 @@ def render_settings(df_holder: dict) -> None:
         format_func=lambda s: platform_of(s)[0],
         key="sources",
     )
-    st.slider("Shortlist size", 3, 10, key="top_n")
+    st.slider(
+        "Chart size", 3, 10, key="top_n",
+        help="How many listings the ranking chart compares. The cards list every home that passes the filters.",
+    )
     st.button("Reset preferences", on_click=reset_controls, width="stretch")
     st.divider()
     st.caption(
@@ -826,9 +1000,9 @@ def render_discover(df: pd.DataFrame, ranked: pd.DataFrame, weights: dict, filte
             f"<div class='nest-muted' style='text-align:right'>{len(ranked)} homes</div>",
             unsafe_allow_html=True,
         )
+        cheapest = ranked.loc[ranked["monthly_rent_dkk"].idxmin(), "id"]
+        records = list(ranked.iterrows())
         top = ranked.head(st.session_state["top_n"])
-        cheapest = top.loc[top["monthly_rent_dkk"].idxmin(), "id"]
-        records = list(top.iterrows())
         for start in range(0, len(records), 3):
             columns = st.columns(3)
             for column, (_, row) in zip(columns, records[start:start + 3]):
