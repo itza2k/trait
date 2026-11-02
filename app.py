@@ -549,7 +549,8 @@ def render_filters(counts: dict) -> None:
         "Nearby Facilities", list(NEARBY_FACILITIES), counts["Nearby Facilities"], "nearby",
     )
     st.caption(
-        "Nearby counts are listings with at least one OpenStreetMap place within 1 km. "
+        "Each number counts homes that also pass the budget, dates and commute limit. "
+        "Nearby means at least one OpenStreetMap place within 1 km. "
         "Property facilities match words in the listing text. "
         "Leave a group unchecked to keep every listing."
     )
@@ -974,7 +975,7 @@ def _median_caption(ranked: pd.DataFrame) -> None:
 
 
 def render_discover(df: pd.DataFrame, ranked: pd.DataFrame, weights: dict, filters: dict) -> None:
-    counts = facet_counts(df)
+    counts = facet_counts(rank_listings(df, weights, **{**filters, "facet_ids": None}))
     filters_col, content_col = st.columns([1, 2.6], gap="large")
     with filters_col:
         render_filters(counts)
