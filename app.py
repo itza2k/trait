@@ -505,11 +505,16 @@ def render_map(ranked: pd.DataFrame) -> None:
     view = pdk.ViewState(
         latitude=float(m["lat"].mean()), longitude=float(m["lon"].mean()), zoom=11,
     )
-    times = " · ".join(f"{MODE_LABEL[mode]}: {{{mode}_min}} min" for mode in TRAVEL_MODES)
     tooltip = {
-        "html": "<b>{title}</b><br/>Platform: {platform}<br/>Score: {score_r}"
-                "<br/>Rent: {monthly_rent_dkk} DKK"
-                f"<br/>{times}",
+        "text": (
+            "{title}\n{type} · {area}\nPlatform: {platform}\n"
+            "Rent: {monthly_rent_dkk} DKK/month · {room_size_m2} m²\n"
+            "Score: {score_r}\n"
+            + " · ".join(
+                f"{MODE_LABEL[mode]}: {{{mode}_min}} min"
+                for mode in TRAVEL_MODES
+            )
+        ),
     }
     st.pydeck_chart(
         pdk.Deck(
