@@ -53,12 +53,14 @@ DEFAULTS = {
     "page": "discover",
     "algorithm": "weighted",
     "use_live": False,
+    "ui_theme": "light",
     "sources": [],
 }
 
 MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car", "transit": "Public"}
 COMMUTE_ORDER = ("bike", "transit", "walk", "car")
-MAP_STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
+LIGHT_MAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
+DARK_MAP = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
 _MAPS_TRAVEL = {"walk": "walking", "bike": "bicycling", "car": "driving", "transit": "transit"}
 ALGORITHMS = ("weighted", "pareto", "lambdamart")
 ALGO_LABEL = {
@@ -212,62 +214,107 @@ def maps_directions_url(lat, lon, mode: str) -> str:
 
 
 
+def current_map_style() -> str:
+    return DARK_MAP if st.session_state.get("ui_theme", "light") == "dark" else LIGHT_MAP
+
+
 def inject_css() -> None:
+    dark = st.session_state.get("ui_theme", "light") == "dark"
+    if dark:
+        bg, bg2, text, muted = "#1c1917", "#292524", "#f5f5f4", "#a8a29e"
+        line, chip, chip_text, card = "#44403c", "#44403c", "#e7e5e4", "#292524"
+        swatch_bg, swatch_fg = "#44403c", "#f5f5f4"
+        cmp_label_bg = "#1c1917"
+    else:
+        bg, bg2, text, muted = "#ffffff", "#faf6f2", "#1c1917", "#6b7280"
+        line, chip, chip_text, card = "#efeae4", "#f3f4f6", "#44403c", "#ffffff"
+        swatch_bg, swatch_fg = "#1c1917", "#f5f5f4"
+        cmp_label_bg = "#faf6f2"
+
     st.markdown(
-        """
+        f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,520;8..60,600&family=Inter:wght@400;500;600&display=swap');
-html, body, [class*="css"] { font-family: Inter, sans-serif; }
-.block-container { padding-top: 1.1rem; max-width: 1240px; }
-h1.nest-title, .nest-title {
+html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
+[data-testid="stMain"], .main, .block-container,
+[data-testid="stSidebar"], [data-testid="stSidebar"] > div, section[data-testid="stSidebar"] {{
+  background-color: {bg} !important;
+  color: {text} !important;
+}}
+html, body, [class*="css"] {{ font-family: Inter, sans-serif; }}
+.block-container {{ padding-top: 1.1rem; max-width: 1240px; }}
+h1.nest-title, .nest-title {{
   font-family: "Source Serif 4", Georgia, serif !important;
   font-weight: 520; font-size: 2.35rem; letter-spacing: -0.02em;
-  margin: 0 0 0.25rem 0; color: #1c1917;
-}
-.nest-brand { font-weight: 700; letter-spacing: 0.14em; font-size: 1.15rem; color: #1c1917; }
-.nest-city { font-weight: 500; letter-spacing: 0.18em; font-size: 0.68rem; color: #9ca3af; margin-left: 0.45rem; }
-.nest-kicker { color: #e15a4a; font-size: 0.68rem; letter-spacing: 0.08em; font-weight: 650; text-transform: uppercase; }
-.nest-muted { color: #6b7280; font-size: 0.92rem; }
-.nest-chip {
-  display: inline-block; background: #f3f4f6; color: #44403c;
+  margin: 0 0 0.25rem 0; color: {text} !important;
+}}
+.nest-brand {{ font-weight: 700; letter-spacing: 0.14em; font-size: 1.15rem; color: {text} !important; }}
+.nest-city {{ font-weight: 500; letter-spacing: 0.18em; font-size: 0.68rem; color: {muted}; margin-left: 0.45rem; }}
+.nest-kicker {{ color: #e15a4a; font-size: 0.68rem; letter-spacing: 0.08em; font-weight: 650; text-transform: uppercase; }}
+.nest-muted {{ color: {muted} !important; font-size: 0.92rem; }}
+.nest-chip {{
+  display: inline-block; background: {chip}; color: {chip_text};
   border-radius: 999px; padding: 0.15rem 0.55rem; font-size: 0.75rem; margin: 0 0.2rem 0.2rem 0;
-}
-.nest-swatch {
-  background: #1c1917; color: #f5f5f4; border-radius: 12px;
+}}
+.nest-swatch {{
+  background: {swatch_bg}; color: {swatch_fg}; border-radius: 12px;
   min-height: 132px; display: flex; align-items: flex-end; padding: 0.8rem 1rem;
   font-size: 0.75rem; letter-spacing: 0.08em;
-}
-.nest-price { font-family: "Source Serif 4", Georgia, serif; font-size: 1.35rem; color: #1c1917; }
-.nest-count { text-align: right; color: #9ca3af; font-size: 0.85rem; padding-top: 0.45rem; }
-.cmp { border: 1px solid #efeae4; border-radius: 18px; overflow: hidden; background: #fff; margin-top: 0.6rem; }
-.cmp-row { display: grid; border-top: 1px solid #f3efe9; }
-.cmp-row:first-child { border-top: 0; }
-.cmp-label {
-  background: #faf6f2; color: #a8a29e; font-size: 0.72rem; letter-spacing: 0.08em;
+}}
+.nest-price {{ font-family: "Source Serif 4", Georgia, serif; font-size: 1.35rem; color: {text} !important; }}
+.nest-count {{ text-align: right; color: {muted}; font-size: 0.85rem; padding-top: 0.45rem; }}
+.cmp {{ border: 1px solid {line}; border-radius: 18px; overflow: hidden; background: {card}; margin-top: 0.6rem; }}
+.cmp-row {{ display: grid; border-top: 1px solid {line}; }}
+.cmp-row:first-child {{ border-top: 0; }}
+.cmp-label {{
+  background: {cmp_label_bg}; color: {muted}; font-size: 0.72rem; letter-spacing: 0.08em;
   font-weight: 650; text-transform: uppercase; padding: 1.15rem 1rem;
   display: flex; align-items: center;
-}
-.cmp-cell { padding: 1.05rem 0.9rem; text-align: center; border-left: 1px solid #f3efe9; }
-.cmp-home { text-align: left; }
-.cmp-home .nest-swatch { min-height: 112px; margin-bottom: 0.7rem; }
-.cmp-name { font-weight: 650; font-size: 1.02rem; color: #1c1917; margin-top: 0.15rem; }
-.cmp-score, .cmp-rent { font-family: "Source Serif 4", Georgia, serif; color: #1c1917; }
-.cmp-score { font-size: 2rem; }
-.cmp-rent { font-size: 1.45rem; }
-.cmp-rent small { font-family: Inter, sans-serif; font-size: 0.75rem; color: #a8a29e; font-weight: 500; }
-.cmp-label.cmp-amenity-label { display: block; }
-.cmp-section { margin-bottom: 0.85rem; }
-.cmp-amenity-pad { height: 0.72rem; margin-bottom: 0.85rem; }
-.cmp-amenity-name {
+}}
+.cmp-cell {{ padding: 1.05rem 0.9rem; text-align: center; border-left: 1px solid {line}; color: {text}; }}
+.cmp-home {{ text-align: left; }}
+.cmp-home .nest-swatch {{ min-height: 112px; margin-bottom: 0.7rem; }}
+.cmp-name {{ font-weight: 650; font-size: 1.02rem; color: {text}; margin-top: 0.15rem; }}
+.cmp-score, .cmp-rent {{ font-family: "Source Serif 4", Georgia, serif; color: {text}; }}
+.cmp-score {{ font-size: 2rem; }}
+.cmp-rent {{ font-size: 1.45rem; }}
+.cmp-rent small {{ font-family: Inter, sans-serif; font-size: 0.75rem; color: {muted}; font-weight: 500; }}
+.cmp-label.cmp-amenity-label {{ display: block; }}
+.cmp-section {{ margin-bottom: 0.85rem; }}
+.cmp-amenity-pad {{ height: 0.72rem; margin-bottom: 0.85rem; }}
+.cmp-amenity-name {{
   text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 0.92rem;
-  color: #57534e; line-height: 1.9rem;
-}
-.cmp-mark { font-size: 1.05rem; line-height: 1.9rem; }
-.cmp-yes { color: #1f9d55; }
-.cmp-no { color: #d6d3d1; }
-.cmp-loc { min-height: 220px; border-radius: 0 0 0 18px; }
-[data-testid="stDeckGlJsonChart"] { border-radius: 18px; overflow: hidden; }
-[data-testid="stSidebar"] { background: #ffffff; }
+  color: {muted}; line-height: 1.9rem;
+}}
+.cmp-mark {{ font-size: 1.05rem; line-height: 1.9rem; }}
+.cmp-yes {{ color: #1f9d55; }}
+.cmp-no {{ color: #d6d3d1; }}
+.cmp-loc {{ min-height: 220px; border-radius: 0 0 0 18px; }}
+[data-testid="stDeckGlJsonChart"] {{ border-radius: 18px; overflow: hidden; }}
+[data-testid="stDecoration"] {{ background: transparent !important; }}
+[data-testid="stSidebar"] p, [data-testid="stSidebar"] label,
+[data-testid="stSidebar"] h1, [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3,
+[data-testid="stMain"] p, [data-testid="stMain"] label,
+[data-testid="stMain"] h1, [data-testid="stMain"] h2, [data-testid="stMain"] h3 {{
+  color: {text};
+}}
+[data-testid="stCaption"], .stCaption {{ color: {muted} !important; }}
+[data-testid="stTextInput"] input,
+[data-testid="stDateInput"] input,
+[data-testid="stNumberInput"] input {{
+  background-color: {card} !important;
+  color: {text} !important;
+}}
+[data-testid="stExpander"] {{
+  background-color: {card} !important;
+  border-color: {line} !important;
+}}
+[data-testid="stAlert"] {{ background-color: {bg2} !important; }}
+hr {{ border-color: {line} !important; }}
+div[data-testid="stVerticalBlockBorderWrapper"] {{
+  background-color: {card};
+  border-color: {line};
+}}
 </style>
         """,
         unsafe_allow_html=True,
@@ -465,7 +512,7 @@ def render_map(ranked: pd.DataFrame) -> None:
     st.pydeck_chart(
         pdk.Deck(
             layers=[listings_layer, dtu_layer, label_layer],
-            initial_view_state=view, tooltip=tooltip, map_style=MAP_STYLE,
+            initial_view_state=view, tooltip=tooltip, map_style=current_map_style(),
         ),
         height=420,
     )
@@ -694,7 +741,7 @@ def _compare_map(rows: list[pd.Series]) -> None:
                 ),
             ],
             initial_view_state=view,
-            map_style=MAP_STYLE,
+            map_style=current_map_style(),
             tooltip={"text": "{title}"},
         ),
         height=280,
@@ -851,6 +898,14 @@ def load_frame(
 def render_settings(df_holder: dict) -> None:
     st.header("Settings")
     st.caption("API keys, ranking algorithm, and weights. The Discover page keeps the housing filters.")
+    if st.session_state.get("ui_theme") not in ("light", "dark"):
+        st.session_state["ui_theme"] = "light"
+    st.pills(
+        "Theme",
+        ["light", "dark"],
+        format_func=lambda v: "Light" if v == "light" else "Dark",
+        key="ui_theme",
+    )
     st.subheader("Algorithm")
     if st.session_state.get("algorithm") not in ALGORITHMS:
         st.session_state["algorithm"] = "weighted"
