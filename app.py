@@ -231,6 +231,66 @@ def inject_css() -> None:
         swatch_bg, swatch_fg = "#1c1917", "#f5f5f4"
         cmp_label_bg = "#faf6f2"
 
+    if dark:
+        widget_css = ""
+    else:
+        widget_css = """
+button, .stButton > button, [data-testid="stBaseButton-secondary"],
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"] p,
+[kind="secondary"], [kind="primary"] {
+  background-color: #ffffff !important;
+  color: #1c1917 !important;
+  border: 1px solid #e7e5e4 !important;
+}
+[data-testid="stBaseButton-primary"], [kind="primary"] {
+  background-color: #e15a4a !important;
+  color: #ffffff !important;
+  border-color: #e15a4a !important;
+}
+[data-testid="stBaseButton-primary"] p, [kind="primary"] p {
+  color: #ffffff !important;
+}
+.stButton > button p, [data-testid="stBaseButton-secondary"] p {
+  color: #1c1917 !important;
+}
+[data-testid="stTextInput"] input,
+[data-testid="stDateInput"] input,
+[data-testid="stNumberInput"] input,
+[data-testid="stSelectbox"] div,
+[data-baseweb="select"] > div,
+[data-baseweb="input"] input {
+  background-color: #ffffff !important;
+  color: #1c1917 !important;
+  caret-color: #1c1917 !important;
+}
+[data-baseweb="select"] span, [data-baseweb="input"] {
+  color: #1c1917 !important;
+}
+[data-testid="stPills"] button, [role="radiogroup"] button,
+div[data-testid="stPills"] [class*="pill"],
+button[kind="segmented"] {
+  background-color: #ffffff !important;
+  color: #1c1917 !important;
+  border: 1px solid #e7e5e4 !important;
+}
+[data-testid="stPills"] button[aria-checked="true"],
+[data-testid="stPills"] button[kind="primary"],
+button[kind="segmented"][aria-checked="true"] {
+  background-color: #ffffff !important;
+  color: #e15a4a !important;
+  border: 1px solid #e15a4a !important;
+}
+[data-testid="stRadio"] label, [data-testid="stCheckbox"] label,
+[data-testid="stSlider"] label, [data-testid="stMarkdown"] p {
+  color: #1c1917 !important;
+}
+.nest-muted, .nest-count, [data-testid="stCaption"] { color: #6b7280 !important; }
+.nest-kicker { color: #e15a4a !important; }
+input::placeholder, [data-baseweb="input"] input::placeholder {
+  color: #a8a29e !important;
+}
+"""
+
     st.markdown(
         f"""
 <style>
@@ -315,8 +375,7 @@ div[data-testid="stVerticalBlockBorderWrapper"] {{
   background-color: {card};
   border-color: {line};
 }}
-</style>
-        """,
+        """ + widget_css + "</style>",
         unsafe_allow_html=True,
     )
 
