@@ -14,7 +14,9 @@ streamlit run app.py
 
 ## Data
 
-Listings always come from `data/listings.csv`. There is no live scrape and no Firecrawl. If the CSV is missing, the app runs `generate_data.py`. Synthetic listings use representative Unsplash interior photos; real listing rows can provide an `image_url` to use their own photos.
+Listings come from `data/listings.csv`. There is no live scrape and no Firecrawl. If the CSV is missing, the app runs `generate_data.py`. Generated listings are synthetic and use representative Unsplash interior photos; entries submitted on the **Add listing** page are appended to the same CSV.
+
+The CSV must be writable by the app. A published deployment also needs persistent storage for `data/listings.csv`, or submissions may be lost when its container restarts.
 
 The generator writes 300 synthetic rows (seed 42) with this schema:
 

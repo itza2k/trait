@@ -72,6 +72,7 @@ PLATFORM = {
     "s.dk": ("s.dk", "green"),
     "kkik": ("KKIK", "violet"),
     "synthetic": ("Synthetic", "gray"),
+    "community": ("Community", "violet"),
 }
 HOUSE_IMAGES = (
     "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=900&q=80",
@@ -156,9 +157,36 @@ def _synthetic_listings() -> pd.DataFrame:
     if not LISTINGS_CSV.exists():
         generate_listings()
     df = pd.read_csv(LISTINGS_CSV)
-    df["source"] = "synthetic"
-    df["url"] = ""
+    if "source" not in df:
+        df["source"] = "synthetic"
+    else:
+        df["source"] = df["source"].fillna("synthetic")
+    if "url" not in df:
+        df["url"] = ""
+    else:
+        df["url"] = df["url"].fillna("")
     return df
+
+
+def append_listing(listing: dict) -> int:
+    """Append a user-submitted listing to the CSV and return its assigned ID."""
+    if not LISTINGS_CSV.exists():
+        generate_listings()
+    existing = pd.read_csv(LISTINGS_CSV)
+    if "id" not in existing:
+        raise ValueError(f"{LISTINGS_CSV} is missing the required id column")
+    existing_ids = pd.to_numeric(existing["id"], errors="coerce").dropna()
+    listing_id = int(existing_ids.max()) + 1 if not existing_ids.empty else 1
+    row = {
+        **listing,
+        "id": listing_id,
+        "source": "community",
+        "url": "",
+    }
+    pd.concat([existing, pd.DataFrame([row])], ignore_index=True).to_csv(
+        LISTINGS_CSV, index=False,
+    )
+    return listing_id
 
 
 @st.cache_data(show_spinner="Computing routes and nearby places...")
@@ -867,11 +895,12 @@ def render_nav() -> None:
         "<div class='nest-brand'>NEST<span class='nest-city'>COPENHAGEN</span></div>",
         unsafe_allow_html=True,
     )
-    discover, compare, saved, _gap = st.columns([1, 1, 1, 2])
+    discover, compare, saved, add_listing = st.columns([1, 1, 1, 1])
     pages = (
         (discover, "discover", "Discover"),
         (compare, "compare", "Compare"),
         (saved, "saved", f"Saved {saved_n}"),
+        (add_listing, "add_listing", "Add listing"),
     )
     for column, key, label in pages:
         with column:
@@ -889,9 +918,9 @@ def load_frame(
     access_id: str,
     google_key: str,
 ) -> tuple[pd.DataFrame, str, str]:
-    """Listings plus route features, always from the synthetic CSV."""
+    """Listings plus route features from the CSV."""
     raw = _synthetic_listings().to_json(orient="records")
-    listing_source = "Synthetic listings"
+    listing_source = "Listings CSV"
 
     featured_json, feature_source = load_features(raw, use_osm, access_id, google_key)
     frame = pd.read_json(io.StringIO(featured_json))
@@ -1063,6 +1092,75 @@ def render_saved(df: pd.DataFrame) -> None:
                     render_actions(row, rating_fill, "saved")
 
 
+def render_add_listing() -> None:
+    st.markdown("<h1 class='nest-title'>Add a listing</h1>", unsafe_allow_html=True)
+    st.caption("Share a student home near Copenhagen. Submitted details are saved to the listings CSV.")
+    submitted_id = st.session_state.pop("listing_submission_id", None)
+    if submitted_id is not None:
+        st.success(f"Listing added successfully (ID {submitted_id}).")
+
+    with st.container(border=True):
+        with st.form("add_listing_form"):
+            title = st.text_input("Listing title", placeholder="Bright room near campus")
+            address = st.text_input("Street address", placeholder="Street and house number")
+            area = st.text_input("Area / neighbourhood", placeholder="Lyngby")
+            left, right = st.columns(2)
+            with left:
+                listing_type = st.selectbox(
+                    "Type", ["Student dorm", "Shared flat", "Studio"],
+                )
+                rent = st.number_input(
+                    "Monthly rent (DKK)", min_value=1, max_value=50000,
+                    value=4500, step=100,
+                )
+            with right:
+                room_size = st.number_input(
+                    "Room size (m²)", min_value=1, max_value=500, value=20, step=1,
+                )
+                available_from = st.date_input(
+                    "Available from (optional)", value=None, format="DD/MM/YYYY",
+                )
+            st.markdown("**Map location**")
+            st.caption("Enter the coordinates for the address so it can appear on the map and get commute estimates.")
+            lat_col, lon_col = st.columns(2)
+            with lat_col:
+                latitude = st.number_input(
+                    "Latitude", min_value=55.620, max_value=55.850, value=None,
+                    format="%.6f",
+                )
+            with lon_col:
+                longitude = st.number_input(
+                    "Longitude", min_value=12.320, max_value=12.600, value=None,
+                    format="%.6f",
+                )
+            submitted = st.form_submit_button(
+                "Publish listing", type="primary", width="stretch",
+            )
+
+    if not submitted:
+        return
+    if not title.strip() or not address.strip() or not area.strip():
+        st.error("Please enter a title, address, and neighbourhood.")
+        return
+    if latitude is None or longitude is None:
+        st.error("Please enter both map coordinates.")
+        return
+
+    listing = {
+        "title": title.strip(),
+        "area": area.strip(),
+        "address": address.strip(),
+        "lat": latitude,
+        "lon": longitude,
+        "monthly_rent_dkk": int(rent),
+        "room_size_m2": int(room_size),
+        "type": listing_type,
+        "available_from": available_from.isoformat() if available_from else "",
+    }
+    st.session_state["listing_submission_id"] = append_listing(listing)
+    st.rerun()
+
+
 def main() -> None:
     init_state()
     inject_css()
@@ -1083,6 +1181,9 @@ def main() -> None:
     filters = current_filters(df)
     if st.session_state["page"] == "saved":
         render_saved(df)
+        return
+    if st.session_state["page"] == "add_listing":
+        render_add_listing()
         return
     feedback = pd.read_csv(FEEDBACK_CSV) if FEEDBACK_CSV.exists() else None
     ranked = rank_listings(
