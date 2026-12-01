@@ -2,7 +2,7 @@
 
 Responsibilities
 ----------------
-* Fetch points of interest (supermarkets, gyms, public transport stops) from
+* Fetch points of interest (supermarkets, gyms, cafes, parks, public transport stops) from
   OpenStreetMap via the Overpass API, with on-disk caching.
 * Fall back to synthetic POIs if the network call fails, so the prototype
   always runs offline.
@@ -37,6 +37,8 @@ Bbox = tuple[float, float, float, float]  # (south, west, north, east)
 POI_FILTERS: dict[str, list[str]] = {
     "supermarkets": ['["shop"="supermarket"]'],
     "gyms": ['["leisure"="fitness_centre"]', '["amenity"="gym"]'],
+    "cafes": ['["amenity"="cafe"]'],
+    "parks": ['["leisure"="park"]'],
     "stops": [
         '["highway"="bus_stop"]',
         '["railway"="station"]',
@@ -391,6 +393,10 @@ def _classify(tags: dict[str, str]) -> str | None:
         return "supermarkets"
     if tags.get("leisure") == "fitness_centre" or tags.get("amenity") == "gym":
         return "gyms"
+    if tags.get("amenity") == "cafe":
+        return "cafes"
+    if tags.get("leisure") == "park":
+        return "parks"
     if (
         tags.get("highway") == "bus_stop"
         or tags.get("railway") in {"station", "tram_stop", "halt"}
@@ -414,7 +420,7 @@ def _mock_pois(bbox: Bbox, seed: int = 7) -> dict[str, list[list[float]]]:
     """Synthetic POIs scattered over the bounding box (offline fallback)."""
     s, w, n, e = bbox
     rng = np.random.default_rng(seed)
-    counts = {"supermarkets": 150, "gyms": 80, "stops": 1200}
+    counts = {"supermarkets": 150, "gyms": 80, "cafes": 100, "parks": 40, "stops": 1200}
     return {
         kind: np.column_stack([rng.uniform(s, n, c), rng.uniform(w, e, c)]).tolist()
         for kind, c in counts.items()
@@ -428,7 +434,9 @@ def fetch_pois(bbox: Bbox, use_network: bool = True) -> tuple[dict, str]:
     cache_file = CACHE_DIR / f"pois_{key}.json"
 
     if cache_file.exists():
-        return json.loads(cache_file.read_text()), "OpenStreetMap (cached)"
+        cached = json.loads(cache_file.read_text())
+        if isinstance(cached, dict) and all(k in cached for k in POI_FILTERS):
+            return cached, "OpenStreetMap (cached)"
 
     if use_network:
         try:
@@ -484,6 +492,8 @@ def add_features(
     df["nearest_stop_m"] = df["nearest_stop_m"].round(0)
     _, df["n_supermarkets_1km"] = _nearest_and_count(lat, lon, pois["supermarkets"], AMENITY_RADIUS_M)
     _, df["n_gyms_1km"] = _nearest_and_count(lat, lon, pois["gyms"], AMENITY_RADIUS_M)
+    _, df["n_cafes_1km"] = _nearest_and_count(lat, lon, pois.get("cafes", []), AMENITY_RADIUS_M)
+    _, df["n_parks_1km"] = _nearest_and_count(lat, lon, pois.get("parks", []), AMENITY_RADIUS_M)
 
     route_bits = []
     if use_osm:

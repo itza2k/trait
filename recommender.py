@@ -455,6 +455,11 @@ def rank_listings(
     exclude_ids: set[int] | None = None,
     algorithm: str = "weighted",
     feedback: pd.DataFrame | None = None,
+    min_rent: float | None = None,
+    query: str | None = None,
+    available_from: str | None = None,
+    available_to: str | None = None,
+    facet_ids: set | None = None,
 ) -> pd.DataFrame:
     """Filter, score and rank listings; returns a DataFrame sorted best-first."""
     all_google_missing = google_ratings_all_missing(df)
@@ -487,6 +492,23 @@ def rank_listings(
         mask &= scored["source"].isin(sources)
     if exclude_ids:
         mask &= ~scored["id"].isin(exclude_ids)
+    if min_rent is not None:
+        mask &= scored["monthly_rent_dkk"] >= min_rent
+    if query:
+        q = str(query).casefold()
+        text_cols = (
+            scored["title"].fillna("").astype(str)
+            + " " + scored.get("area", pd.Series("", index=scored.index)).fillna("").astype(str)
+            + " " + scored.get("address", pd.Series("", index=scored.index)).fillna("").astype(str)
+            + " " + scored.get("type", pd.Series("", index=scored.index)).fillna("").astype(str)
+        )
+        mask &= text_cols.str.casefold().str.contains(q, regex=False)
+    if available_from and "available_from" in scored.columns:
+        mask &= scored["available_from"].fillna("").astype(str) >= str(available_from)
+    if available_to and "available_from" in scored.columns:
+        mask &= scored["available_from"].fillna("").astype(str) <= str(available_to)
+    if facet_ids is not None:
+        mask &= scored["id"].isin(facet_ids)
 
     out = scored[mask].copy()
     if algorithm_used == "pareto":

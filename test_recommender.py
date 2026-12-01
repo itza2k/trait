@@ -2,7 +2,7 @@ import json
 
 import pandas as pd
 
-from recommender import MODEL_FEATURES, google_rating_fill, model_feature_dict, rank_listings
+from recommender import MODEL_FEATURES, google_rating_fill, model_feature_dict, rank_listings, sensitivity
 
 
 def sample_listings() -> pd.DataFrame:
@@ -299,3 +299,71 @@ def test_partial_google_ratings_still_use_median_fill_and_can_change_ranking():
     assert ranked_google.iloc[0]["id"] == 1
     assert ranked_equal["score"].tolist() != ranked_google["score"].tolist()
     assert "Google ratings are all missing" not in ranked_google["ranking_status"].iloc[0]
+
+
+def _filter_listings() -> pd.DataFrame:
+    df = sample_listings()
+    df["address"] = [f"{i} Testvej" for i in range(1, 13)]
+    df["type"] = ["Studio"] * 6 + ["Shared flat"] * 6
+    df["available_from"] = [
+        "2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01",
+        "2026-05-01", "2026-06-01", "2026-07-01", "2026-08-01",
+        "2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01",
+    ]
+    df.loc[df["id"] == 3, "title"] = "Sunny attic in Virum"
+    df.loc[df["id"] == 3, "area"] = "Virum"
+    return df
+
+
+def _weights() -> dict[str, float]:
+    return {"rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1, "google": 0}
+
+
+def test_min_rent_filters_out_cheaper_listings():
+    ranked = rank_listings(_filter_listings(), _weights(), 12000, 120, min_rent=4000)
+    assert (ranked["monthly_rent_dkk"] >= 4000).all()
+    assert 1 not in set(ranked["id"])
+
+
+def test_query_matches_title_area_address_and_type_casefold():
+    df = _filter_listings()
+    weights = _weights()
+    assert list(rank_listings(df, weights, 12000, 120, query="SUNNY ATTIC")["id"]) == [3]
+    assert list(rank_listings(df, weights, 12000, 120, query="virum")["id"]) == [3]
+    assert list(rank_listings(df, weights, 12000, 120, query="5 testvej")["id"]) == [5]
+    ranked = rank_listings(df, weights, 12000, 120, query="shared flat")
+    assert set(ranked["type"].unique()) == {"Shared flat"}
+    assert set(ranked["id"]) == {7, 8, 9, 10, 11, 12}
+
+
+def test_available_from_and_to_compare_listing_dates_as_strings():
+    ranked = rank_listings(
+        _filter_listings(), _weights(), 12000, 120,
+        available_from="2026-04-01", available_to="2026-06-01",
+    )
+    assert set(ranked["id"]) == {4, 5, 6}
+
+
+def test_missing_available_from_column_ignores_date_filters():
+    ranked = rank_listings(
+        sample_listings(), _weights(), 12000, 120,
+        available_from="2026-01-01", available_to="2026-12-31",
+    )
+    assert len(ranked) == 12
+
+
+def test_facet_ids_restricts_to_selected_listings():
+    weights = _weights()
+    df = _filter_listings()
+    ranked = rank_listings(df, weights, 12000, 120, facet_ids={2, 8})
+    assert set(ranked["id"]) == {2, 8}
+    assert rank_listings(df, weights, 12000, 120, facet_ids=set()).empty
+
+
+def test_sensitivity_accepts_the_new_filter_kwargs():
+    table = sensitivity(
+        _filter_listings(), _weights(), "rent",
+        max_rent=12000, max_commute=120, min_rent=3500, query=None, facet_ids=None,
+    )
+    assert not table.empty
+    assert "overlap with current top-N" in table.columns
