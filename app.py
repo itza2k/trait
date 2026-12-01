@@ -58,16 +58,15 @@ DEFAULTS = {
 
 MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car", "transit": "Public"}
 COMMUTE_ORDER = ("bike", "transit", "walk", "car")
-DARK_MAP = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
+MAP_STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
 _MAPS_TRAVEL = {"walk": "walking", "bike": "bicycling", "car": "driving", "transit": "transit"}
-ALGORITHMS = ("weighted", "pareto", "xgboost", "lambdamart")
+ALGORITHMS = ("weighted", "pareto", "lambdamart")
 ALGO_LABEL = {
     "weighted": "Weighted sum",
     "pareto": "Pareto + weighted",
-    "xgboost": "XGBoost (learn from feedback)",
     "lambdamart": "LambdaMART (learn to rank)",
 }
-LEARNED_ALGORITHMS = {"xgboost", "lambdamart"}
+LEARNED_ALGORITHMS = {"lambdamart"}
 PLATFORM = {
     "pks.dk": ("PKS", "blue"),
     "s.dk": ("s.dk", "green"),
@@ -466,7 +465,7 @@ def render_map(ranked: pd.DataFrame) -> None:
     st.pydeck_chart(
         pdk.Deck(
             layers=[listings_layer, dtu_layer, label_layer],
-            initial_view_state=view, tooltip=tooltip, map_style=DARK_MAP,
+            initial_view_state=view, tooltip=tooltip, map_style=MAP_STYLE,
         ),
         height=420,
     )
@@ -695,7 +694,7 @@ def _compare_map(rows: list[pd.Series]) -> None:
                 ),
             ],
             initial_view_state=view,
-            map_style=DARK_MAP,
+            map_style=MAP_STYLE,
             tooltip={"text": "{title}"},
         ),
         height=280,
@@ -853,15 +852,16 @@ def render_settings(df_holder: dict) -> None:
     st.header("Settings")
     st.caption("API keys, ranking algorithm, and weights. The Discover page keeps the housing filters.")
     st.subheader("Algorithm")
+    if st.session_state.get("algorithm") not in ALGORITHMS:
+        st.session_state["algorithm"] = "weighted"
     st.radio(
         "Ranking algorithm",
         list(ALGORITHMS),
         format_func=ALGO_LABEL.get,
         key="algorithm",
         help="Pareto ranks non-dominated listings first, then uses the weights below within each tier. "
-             "XGBoost learns from Save/Reject feedback and uses weighted ranking until enough feedback is available. "
              "LambdaMART (xgboost rank:pairwise) learns to put saved listings above rejected ones. "
-             "Both learned methods use weighted ranking until there are at least 10 feedback rows, with at least 4 saves and 4 rejects.",
+             "It uses weighted ranking until there are at least 10 feedback rows, with at least 4 saves and 4 rejects.",
     )
     if "rejseplanen_key" not in st.session_state:
         st.session_state["rejseplanen_key"] = access_id_from_env()
@@ -975,9 +975,7 @@ def render_discover(df: pd.DataFrame, ranked: pd.DataFrame, weights: dict, filte
                     render_place_card(row, rating_fill, cheapest)
         with st.expander("Why this ranking?"):
             used = top["algorithm_used"].iloc[0]
-            if used == "xgboost":
-                st.write("XGBoost estimates save preference from feedback; it does not produce weighted factor contributions.")
-            elif used == "lambdamart":
+            if used == "lambdamart":
                 st.write("LambdaMART ranks listings from Save/Reject preferences; it does not produce weighted factor contributions.")
             else:
                 render_breakdown(top)
