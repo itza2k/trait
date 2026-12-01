@@ -1,6 +1,6 @@
 # Student Accommodation Recommender (prototype)
 
-Streamlit app (NEST Copenhagen UI) that ranks synthetic student housing near DTU. It has three pages: Discover, Compare and Saved. The theme is light by default (`.streamlit/config.toml` and a light map style).
+Streamlit app (NEST Copenhagen UI) that ranks synthetic student housing near DTU. It has three pages: Discover, Compare and Saved. The app uses a dark theme and dark map style.
 
 ## Setup
 
@@ -14,7 +14,7 @@ streamlit run app.py
 
 ## Data
 
-Listings always come from `data/listings.csv`. There is no live scrape and no Firecrawl. If the CSV is missing, the app runs `generate_data.py`.
+Listings always come from `data/listings.csv`. There is no live scrape and no Firecrawl. If the CSV is missing, the app runs `generate_data.py`. Synthetic listings use representative Unsplash interior photos; real listing rows can provide an `image_url` to use their own photos.
 
 The generator writes 300 synthetic rows (seed 42) with this schema:
 
@@ -46,7 +46,7 @@ Google Places API (New) is optional (`GOOGLE_MAPS_API_KEY`, or paste a key in th
 - `osm_features.py`: OSM POIs (including cafes and parks), OSRM walk/bike/car, Rejseplanen transit, offline fallback.
 - `google_ratings.py`: optional Google Places ratings.
 - `recommender.py`: filters, normalisation, weighted score, Pareto, LambdaMART, explanations, sensitivity.
-- `.streamlit/config.toml`: light theme.
+- `.streamlit/config.toml`: dark theme.
 - `test_recommender.py`: ranking tests.
 
 `live_listings.py` and `test_live_listings.py` are unused leftover from the Firecrawl version. They can be deleted. If you delete the module and leave the tests, those tests will fail.

@@ -281,7 +281,7 @@ h1.nest-title, .nest-title {{
 }}
 .cmp-cell {{ padding: 1.05rem 0.9rem; text-align: center; border-left: 1px solid {line}; color: {text}; }}
 .cmp-home {{ text-align: left; }}
-.cmp-home .nest-swatch {{ min-height: 112px; margin-bottom: 0.7rem; }}
+.cmp-home-image {{ width: 100%; height: 112px; object-fit: cover; border-radius: 12px; margin-bottom: 0.7rem; }}
 .cmp-name {{ font-weight: 650; font-size: 1.02rem; color: {text}; margin-top: 0.15rem; }}
 .cmp-score, .cmp-rent {{ font-family: "Source Serif 4", Georgia, serif; color: {text}; }}
 .cmp-score {{ font-size: 2rem; }}
@@ -792,7 +792,8 @@ def render_compare(ranked: pd.DataFrame, rating_fill: float) -> None:
         kicker = " · ".join(part for part in (kind, place) if part)
         heads.append(
             "<div class='cmp-home'>"
-            "<div class='nest-swatch'></div>"
+            f"<img class='cmp-home-image' src='{html.escape(listing_image(row), quote=True)}' "
+            "alt='Accommodation interior'>"
             f"<div class='nest-kicker'>{html.escape(kicker)}</div>"
             f"<div class='cmp-name'>{html.escape(str(row['title']))}</div>"
             "</div>"
