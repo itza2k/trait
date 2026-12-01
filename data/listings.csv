@@ -1,41 +1,301 @@
 id,title,area,address,lat,lon,monthly_rent_dkk,room_size_m2,type,available_from
-1,Studio - Firskovvej,Kgs. Lyngby,"Firskovvej 35, Kgs. Lyngby",55.756743,12.489216,8950,38,Studio,2026-11-11
-2,Studio - Firskovvej,Kgs. Lyngby,"Firskovvej 63, Kgs. Lyngby",55.776556,12.512511,6000,32,Studio,2027-02-09
-3,Shared flat - Studentervænget,Kgs. Lyngby,"Studentervænget 65, Kgs. Lyngby",55.772981,12.493061,4400,14,Shared flat,2026-12-25
-4,Studio - Klampenborgvej,Kgs. Lyngby,"Klampenborgvej 50, Kgs. Lyngby",55.778958,12.502069,8550,30,Studio,2027-01-24
-5,Studio - Firskovvej,Kgs. Lyngby,"Firskovvej 16, Kgs. Lyngby",55.773289,12.508625,7350,23,Studio,2026-12-30
-6,Studio - Klampenborgvej,Kgs. Lyngby,"Klampenborgvej 77, Kgs. Lyngby",55.774712,12.516444,6800,30,Studio,2027-02-17
-7,Student dorm - Firskovvej,Kgs. Lyngby,"Firskovvej 38, Kgs. Lyngby",55.775603,12.509883,3100,16,Student dorm,2027-01-07
-8,Studio - Studentervænget,Kgs. Lyngby,"Studentervænget 64, Kgs. Lyngby",55.7765,12.506304,7050,28,Studio,2027-02-16
-9,Student dorm - Kollegiebakken,Kgs. Lyngby,"Kollegiebakken 1, Kgs. Lyngby",55.7602,12.50022,3900,15,Student dorm,2027-02-02
-10,Shared flat - Studentervænget,Kgs. Lyngby,"Studentervænget 45, Kgs. Lyngby",55.764339,12.514645,3800,13,Shared flat,2026-11-30
-11,Shared flat - Sorgenfri Torv,Sorgenfri,"Sorgenfri Torv 61, Sorgenfri",55.786556,12.548347,4750,18,Shared flat,2027-01-07
-12,Student dorm - Jægersborg Allé,Sorgenfri,"Jægersborg Allé 35, Sorgenfri",55.776622,12.532934,3100,13,Student dorm,2026-12-04
-13,Student dorm - Fuglebakken,Sorgenfri,"Fuglebakken 23, Sorgenfri",55.780864,12.543268,3200,15,Student dorm,2026-12-23
-14,Shared flat - Jægersborg Allé,Sorgenfri,"Jægersborg Allé 33, Sorgenfri",55.781185,12.538946,5150,13,Shared flat,2026-12-09
-15,Studio - Stationsvej,Sorgenfri,"Stationsvej 37, Sorgenfri",55.785404,12.545572,6150,34,Studio,2027-02-17
-16,Shared flat - Virum Torv,Virum,"Virum Torv 31, Virum",55.784289,12.452292,3900,18,Shared flat,2027-01-22
-17,Student dorm - Frederiksborgvej,Virum,"Frederiksborgvej 76, Virum",55.793453,12.483051,3850,16,Student dorm,2026-12-30
-18,Studio - Frederiksborgvej,Virum,"Frederiksborgvej 57, Virum",55.78945,12.464703,6950,28,Studio,2027-01-28
-19,Shared flat - Virumgårdsvej,Virum,"Virumgårdsvej 16, Virum",55.791941,12.452304,3900,18,Shared flat,2027-02-06
-20,Studio - Frederiksborgvej,Virum,"Frederiksborgvej 57, Virum",55.807312,12.465819,6850,37,Studio,2026-12-08
-21,Student dorm - Søllerødvej,Virum,"Søllerødvej 33, Virum",55.801946,12.472497,2700,14,Student dorm,2026-11-22
-22,Student dorm - Bagsværd Hovedgade,Bagsværd,"Bagsværd Hovedgade 47, Bagsværd",55.757271,12.444581,2900,18,Student dorm,2026-12-06
-23,Shared flat - Bagsværd Møllevej,Bagsværd,"Bagsværd Møllevej 2, Bagsværd",55.762195,12.469387,5150,17,Shared flat,2026-12-21
-24,Shared flat - Frederiksborgvej,Bagsværd,"Frederiksborgvej 39, Bagsværd",55.745076,12.462998,5100,18,Shared flat,2026-11-20
-25,Student dorm - Frederiksborgvej,Bagsværd,"Frederiksborgvej 42, Bagsværd",55.767462,12.461759,3250,10,Student dorm,2026-12-05
-26,Student dorm - Bagsværd Møllevej,Bagsværd,"Bagsværd Møllevej 44, Bagsværd",55.759624,12.479801,2800,16,Student dorm,2027-01-19
-27,Studio - Bagsværd Møllevej,Bagsværd,"Bagsværd Møllevej 9, Bagsværd",55.753244,12.451877,8700,27,Studio,2027-02-26
-28,Shared flat - Holte Stationsvej,Holte,"Holte Stationsvej 66, Holte",55.817589,12.476696,5350,15,Shared flat,2027-02-24
-29,Shared flat - Attemosevej,Holte,"Attemosevej 21, Holte",55.80927,12.461234,5650,13,Shared flat,2026-11-22
-30,Studio - Gammel Holte Vej,Holte,"Gammel Holte Vej 71, Holte",55.811288,12.475744,8900,43,Studio,2027-02-10
-31,Student dorm - Gammel Holte Vej,Holte,"Gammel Holte Vej 61, Holte",55.814573,12.487743,3900,13,Student dorm,2026-12-20
-32,Student dorm - Nørrebrogade,Nørrebro,"Nørrebrogade 75, Nørrebro",55.706342,12.542277,3600,11,Student dorm,2026-11-04
-33,Student dorm - Jagtvej,Nørrebro,"Jagtvej 48, Nørrebro",55.690632,12.550176,4650,11,Student dorm,2026-11-06
-34,Studio - Jagtvej,Nørrebro,"Jagtvej 40, Nørrebro",55.704445,12.54487,7000,22,Studio,2027-02-21
-35,Shared flat - Fælledvej,Nørrebro,"Fælledvej 10, Nørrebro",55.688687,12.53557,5200,19,Shared flat,2027-02-20
-36,Studio - Nørrebrogade,Nørrebro,"Nørrebrogade 57, Nørrebro",55.693095,12.540854,9700,25,Studio,2027-02-08
-37,Shared flat - Smallegade,Frederiksberg,"Smallegade 53, Frederiksberg",55.67262,12.531509,6500,15,Shared flat,2027-01-02
-38,Shared flat - Falkoner Allé,Frederiksberg,"Falkoner Allé 51, Frederiksberg",55.677241,12.55344,4450,13,Shared flat,2027-01-26
-39,Shared flat - Falkoner Allé,Frederiksberg,"Falkoner Allé 74, Frederiksberg",55.673146,12.535825,6150,17,Shared flat,2026-12-22
-40,Student dorm - Åboulevard,Frederiksberg,"Åboulevard 66, Frederiksberg",55.675287,12.524801,4700,12,Student dorm,2026-12-26
+1,Shared flat - Lyngby Torv,Kgs. Lyngby,"Lyngby Torv 88, Kgs. Lyngby",55.773402,12.50982,3700,22,Shared flat,2027-01-03
+2,Shared flat - Jernbanepladsen,Kgs. Lyngby,"Jernbanepladsen 158, Kgs. Lyngby",55.770333,12.498341,4250,22,Shared flat,2026-11-22
+3,Shared flat - Nørgaardsvej,Kgs. Lyngby,"Nørgaardsvej 165, Kgs. Lyngby",55.77227,12.498301,4600,12,Shared flat,2027-02-15
+4,Studio - Kollegiebakken,Kgs. Lyngby,"Kollegiebakken 127, Kgs. Lyngby",55.769661,12.499442,9400,43,Studio,2026-12-24
+5,Shared flat - Helsingørvej,Kgs. Lyngby,"Helsingørvej 39, Kgs. Lyngby",55.772529,12.506139,3800,19,Shared flat,2027-01-29
+6,Shared flat - Lundtoftevej,Kgs. Lyngby,"Lundtoftevej 194, Kgs. Lyngby",55.768351,12.498592,4450,14,Shared flat,2027-02-04
+7,Student dorm - Firskovvej,Kgs. Lyngby,"Firskovvej 96, Kgs. Lyngby",55.770316,12.510374,3400,17,Student dorm,2026-11-20
+8,Shared flat - Klampenborgvej,Kgs. Lyngby,"Klampenborgvej 63, Kgs. Lyngby",55.767738,12.505286,4250,15,Shared flat,2027-02-16
+9,Shared flat - Lyngby Torv,Kgs. Lyngby,"Lyngby Torv 28, Kgs. Lyngby",55.773116,12.504233,5050,19,Shared flat,2027-02-02
+10,Shared flat - Kollegiebakken,Kgs. Lyngby,"Kollegiebakken 157, Kgs. Lyngby",55.768519,12.499711,3800,13,Shared flat,2026-11-30
+11,Shared flat - Lyngby Torv,Kgs. Lyngby,"Lyngby Torv 95, Kgs. Lyngby",55.763669,12.501657,4750,18,Shared flat,2027-01-07
+12,Shared flat - Helsingørvej,Kgs. Lyngby,"Helsingørvej 61, Kgs. Lyngby",55.769005,12.500841,3950,16,Shared flat,2026-12-04
+13,Studio - Lyngby Hovedgade,Kgs. Lyngby,"Lyngby Hovedgade 47, Kgs. Lyngby",55.766722,12.506982,6650,37,Studio,2026-12-23
+14,Shared flat - Toftebæksvej,Kgs. Lyngby,"Toftebæksvej 157, Kgs. Lyngby",55.772902,12.50182,5150,13,Shared flat,2026-12-09
+15,Student dorm - Studentervænget,Kgs. Lyngby,"Studentervænget 19, Kgs. Lyngby",55.769647,12.509902,3050,14,Student dorm,2027-02-17
+16,Student dorm - Kollegiebakken,Kgs. Lyngby,"Kollegiebakken 140, Kgs. Lyngby",55.772998,12.508216,3200,15,Student dorm,2027-01-22
+17,Student dorm - Firskovvej,Kgs. Lyngby,"Firskovvej 18, Kgs. Lyngby",55.769419,12.505628,4050,16,Student dorm,2026-12-30
+18,Student dorm - Firskovvej,Kgs. Lyngby,"Firskovvej 194, Kgs. Lyngby",55.771159,12.510624,3450,12,Student dorm,2027-01-28
+19,Student dorm - Kollegiebakken,Kgs. Lyngby,"Kollegiebakken 181, Kgs. Lyngby",55.773313,12.503525,3250,15,Student dorm,2027-02-06
+20,Student dorm - Kollegiebakken,Kgs. Lyngby,"Kollegiebakken 172, Kgs. Lyngby",55.77193,12.506975,3400,15,Student dorm,2026-12-08
+21,Shared flat - Klampenborgvej,Kgs. Lyngby,"Klampenborgvej 130, Kgs. Lyngby",55.766306,12.504947,3600,17,Shared flat,2026-11-22
+22,Student dorm - Kollegiebakken,Kgs. Lyngby,"Kollegiebakken 29, Kgs. Lyngby",55.774434,12.505076,3050,18,Student dorm,2026-12-06
+23,Shared flat - Nørgaardsvej,Kgs. Lyngby,"Nørgaardsvej 70, Kgs. Lyngby",55.772941,12.502378,5400,17,Shared flat,2026-12-21
+24,Shared flat - Lyngby Hovedgade,Kgs. Lyngby,"Lyngby Hovedgade 17, Kgs. Lyngby",55.778387,12.522449,5400,18,Shared flat,2026-11-20
+25,Shared flat - Christianshvilevej,Kgs. Lyngby,"Christianshvilevej 54, Kgs. Lyngby",55.767148,12.501142,4400,12,Shared flat,2026-12-05
+26,Studio - Lyngby Hovedgade,Kgs. Lyngby,"Lyngby Hovedgade 180, Kgs. Lyngby",55.769765,12.497172,5950,38,Studio,2027-01-19
+27,Student dorm - Stationsvej,Sorgenfri,"Stationsvej 132, Sorgenfri",55.787488,12.48323,2950,18,Student dorm,2027-01-13
+28,Student dorm - Stationsvej,Sorgenfri,"Stationsvej 8, Sorgenfri",55.778762,12.494419,3950,17,Student dorm,2026-12-26
+29,Student dorm - Jægersborg Allé,Sorgenfri,"Jægersborg Allé 191, Sorgenfri",55.782647,12.481623,3150,18,Student dorm,2027-02-27
+30,Student dorm - Hummeltoftevej,Sorgenfri,"Hummeltoftevej 9, Sorgenfri",55.77701,12.475344,4050,16,Student dorm,2026-11-11
+31,Studio - Stationsvej,Sorgenfri,"Stationsvej 179, Sorgenfri",55.7823,12.489814,8600,37,Studio,2026-12-11
+32,Student dorm - Sorgenfrivej,Sorgenfri,"Sorgenfrivej 19, Sorgenfri",55.786675,12.483526,4100,12,Student dorm,2027-02-22
+33,Student dorm - Sorgenfri Torv,Sorgenfri,"Sorgenfri Torv 167, Sorgenfri",55.780672,12.480354,3650,17,Student dorm,2027-01-26
+34,Student dorm - Stationsvej,Sorgenfri,"Stationsvej 63, Sorgenfri",55.783552,12.48029,3500,11,Student dorm,2026-12-23
+35,Student dorm - Jægersborg Allé,Sorgenfri,"Jægersborg Allé 46, Sorgenfri",55.781617,12.486106,2950,14,Student dorm,2026-12-06
+36,Shared flat - Vangeledet,Sorgenfri,"Vangeledet 117, Sorgenfri",55.778226,12.480629,4950,20,Shared flat,2026-11-11
+37,Student dorm - Fuglebakken,Sorgenfri,"Fuglebakken 25, Sorgenfri",55.78301,12.479789,3200,14,Student dorm,2026-11-16
+38,Shared flat - Stationsvej,Sorgenfri,"Stationsvej 192, Sorgenfri",55.780759,12.478603,3550,18,Shared flat,2027-01-11
+39,Shared flat - Sorgenfrivej,Sorgenfri,"Sorgenfrivej 22, Sorgenfri",55.781617,12.483778,5450,18,Shared flat,2026-11-20
+40,Studio - Vangeledet,Sorgenfri,"Vangeledet 161, Sorgenfri",55.776178,12.479192,5550,24,Studio,2027-01-19
+41,Studio - Stationsvej,Sorgenfri,"Stationsvej 160, Sorgenfri",55.773784,12.481589,7900,42,Studio,2027-02-20
+42,Shared flat - Stationsvej,Sorgenfri,"Stationsvej 83, Sorgenfri",55.778231,12.481972,5250,16,Shared flat,2026-12-03
+43,Student dorm - Virumgårdsvej,Virum,"Virumgårdsvej 48, Virum",55.791213,12.485056,2950,10,Student dorm,2027-02-14
+44,Shared flat - Søllerødvej,Virum,"Søllerødvej 30, Virum",55.802515,12.466984,3800,22,Shared flat,2027-02-18
+45,Student dorm - Frederiksborgvej,Virum,"Frederiksborgvej 57, Virum",55.795065,12.464501,2850,10,Student dorm,2027-01-25
+46,Student dorm - Kongevejen,Virum,"Kongevejen 11, Virum",55.797486,12.479781,3350,12,Student dorm,2027-02-08
+47,Shared flat - Furesøvej,Virum,"Furesøvej 176, Virum",55.792714,12.475326,3850,14,Shared flat,2027-02-15
+48,Student dorm - Geelsvej,Virum,"Geelsvej 115, Virum",55.797143,12.468416,3300,14,Student dorm,2027-02-20
+49,Student dorm - Virum Torv,Virum,"Virum Torv 167, Virum",55.796651,12.476373,2950,17,Student dorm,2027-02-09
+50,Studio - Virumgårdsvej,Virum,"Virumgårdsvej 196, Virum",55.793714,12.474988,8050,40,Studio,2027-01-13
+51,Student dorm - Kongevejen,Virum,"Kongevejen 108, Virum",55.79621,12.482718,3450,13,Student dorm,2027-02-03
+52,Shared flat - Virumgårdsvej,Virum,"Virumgårdsvej 54, Virum",55.794112,12.462057,4350,14,Shared flat,2027-01-12
+53,Shared flat - Virumvej,Virum,"Virumvej 74, Virum",55.794286,12.472908,4850,15,Shared flat,2026-11-29
+54,Studio - Furesøvej,Virum,"Furesøvej 184, Virum",55.802529,12.480835,7650,42,Studio,2027-02-24
+55,Shared flat - Frederiksborgvej,Virum,"Frederiksborgvej 161, Virum",55.794414,12.473726,4100,20,Shared flat,2026-11-22
+56,Student dorm - Geelsvej,Virum,"Geelsvej 139, Virum",55.794837,12.480796,2950,16,Student dorm,2027-01-14
+57,Student dorm - Virumvej,Virum,"Virumvej 188, Virum",55.795332,12.465799,3900,15,Student dorm,2026-12-19
+58,Studio - Søndervangsvej,Virum,"Søndervangsvej 160, Virum",55.791545,12.47351,7850,24,Studio,2026-11-07
+59,Shared flat - Bagsværd Møllevej,Bagsværd,"Bagsværd Møllevej 35, Bagsværd",55.766421,12.457496,4200,17,Shared flat,2027-01-21
+60,Studio - Hovedgaden,Bagsværd,"Hovedgaden 160, Bagsværd",55.768265,12.440395,8750,24,Studio,2027-02-10
+61,Student dorm - Bagsværdvej,Bagsværd,"Bagsværdvej 18, Bagsværd",55.763273,12.459018,3700,16,Student dorm,2026-11-25
+62,Student dorm - Bagsværdvej,Bagsværd,"Bagsværdvej 180, Bagsværd",55.762738,12.45533,3150,12,Student dorm,2027-01-03
+63,Student dorm - Hovedgaden,Bagsværd,"Hovedgaden 30, Bagsværd",55.765799,12.446825,3150,16,Student dorm,2026-11-16
+64,Shared flat - Hovedgaden,Bagsværd,"Hovedgaden 188, Bagsværd",55.762609,12.459004,4050,22,Shared flat,2027-01-18
+65,Studio - Klausdalsbrovej,Bagsværd,"Klausdalsbrovej 191, Bagsværd",55.764016,12.468497,7650,24,Studio,2026-11-15
+66,Shared flat - Bagsværd Hovedgade,Bagsværd,"Bagsværd Hovedgade 138, Bagsværd",55.762232,12.461981,4900,15,Shared flat,2026-12-22
+67,Shared flat - Frederiksborgvej,Bagsværd,"Frederiksborgvej 89, Bagsværd",55.763559,12.456955,4800,13,Shared flat,2027-01-05
+68,Studio - Bagsværd Hovedgade,Bagsværd,"Bagsværd Hovedgade 176, Bagsværd",55.759913,12.45654,5650,45,Studio,2027-01-19
+69,Shared flat - Bagsværd Møllevej,Bagsværd,"Bagsværd Møllevej 131, Bagsværd",55.764841,12.455067,3400,14,Shared flat,2026-11-30
+70,Student dorm - Klausdalsbrovej,Bagsværd,"Klausdalsbrovej 156, Bagsværd",55.765082,12.45108,3550,10,Student dorm,2027-02-18
+71,Student dorm - Bagsværd Møllevej,Bagsværd,"Bagsværd Møllevej 11, Bagsværd",55.753828,12.445303,3000,17,Student dorm,2026-12-05
+72,Student dorm - Bagsværdvej,Bagsværd,"Bagsværdvej 161, Bagsværd",55.76066,12.454866,3600,17,Student dorm,2027-02-07
+73,Student dorm - Bindeledet,Bagsværd,"Bindeledet 41, Bagsværd",55.767214,12.45419,3800,11,Student dorm,2026-12-24
+74,Studio - Bagsværd Hovedgade,Bagsværd,"Bagsværd Hovedgade 39, Bagsværd",55.760368,12.458743,8950,36,Studio,2027-01-29
+75,Student dorm - Gammel Holte Vej,Holte,"Gammel Holte Vej 124, Holte",55.813161,12.467566,4100,11,Student dorm,2026-12-20
+76,Student dorm - Rude Vang,Holte,"Rude Vang 37, Holte",55.807756,12.464636,4200,15,Student dorm,2026-12-01
+77,Shared flat - Attemosevej,Holte,"Attemosevej 30, Holte",55.816122,12.46638,5050,19,Shared flat,2027-01-04
+78,Shared flat - Attemosevej,Holte,"Attemosevej 189, Holte",55.812842,12.467566,4650,17,Shared flat,2027-02-18
+79,Student dorm - Holte Midtpunkt,Holte,"Holte Midtpunkt 27, Holte",55.812061,12.474327,3650,15,Student dorm,2027-02-03
+80,Shared flat - Holte Midtpunkt,Holte,"Holte Midtpunkt 83, Holte",55.808583,12.459398,5050,15,Shared flat,2027-01-12
+81,Student dorm - Kongevejen,Holte,"Kongevejen 84, Holte",55.81828,12.474494,3900,15,Student dorm,2026-12-13
+82,Studio - Øverødvej,Holte,"Øverødvej 130, Holte",55.812149,12.471767,9350,35,Studio,2026-12-12
+83,Shared flat - Øverødvej,Holte,"Øverødvej 126, Holte",55.820592,12.469549,5350,21,Shared flat,2027-01-06
+84,Studio - Rude Vang,Holte,"Rude Vang 101, Holte",55.810904,12.463935,7300,42,Studio,2027-01-02
+85,Shared flat - Gammel Holte Vej,Holte,"Gammel Holte Vej 24, Holte",55.81383,12.474378,3900,15,Shared flat,2026-11-10
+86,Student dorm - Attemosevej,Holte,"Attemosevej 35, Holte",55.814774,12.458044,3050,17,Student dorm,2026-12-23
+87,Studio - Stefansgade,Nørrebro,"Stefansgade 75, Nørrebro",55.702802,12.544226,6900,30,Studio,2026-12-31
+88,Studio - Nørrebrogade,Nørrebro,"Nørrebrogade 200, Nørrebro",55.701053,12.545198,9500,38,Studio,2026-11-18
+89,Shared flat - Blågårdsgade,Nørrebro,"Blågårdsgade 129, Nørrebro",55.699073,12.553408,5250,13,Shared flat,2026-12-27
+90,Student dorm - Mimersgade,Nørrebro,"Mimersgade 168, Nørrebro",55.706732,12.545206,4550,18,Student dorm,2027-02-05
+91,Student dorm - Mimersgade,Nørrebro,"Mimersgade 90, Nørrebro",55.703003,12.552191,4450,13,Student dorm,2026-11-05
+92,Shared flat - Blågårdsgade,Nørrebro,"Blågårdsgade 31, Nørrebro",55.695824,12.545873,4150,14,Shared flat,2027-01-15
+93,Shared flat - Stengade,Nørrebro,"Stengade 99, Nørrebro",55.703762,12.534043,4200,14,Shared flat,2026-12-03
+94,Studio - Elmegade,Nørrebro,"Elmegade 128, Nørrebro",55.698719,12.547059,9850,23,Studio,2027-01-13
+95,Shared flat - Rantzausgade,Nørrebro,"Rantzausgade 108, Nørrebro",55.701918,12.550941,5150,20,Shared flat,2027-01-03
+96,Studio - Stefansgade,Nørrebro,"Stefansgade 101, Nørrebro",55.698233,12.544019,10250,30,Studio,2026-12-17
+97,Shared flat - Elmegade,Nørrebro,"Elmegade 107, Nørrebro",55.696023,12.54817,6150,18,Shared flat,2027-01-15
+98,Student dorm - Lundtoftegade,Nørrebro,"Lundtoftegade 68, Nørrebro",55.705131,12.54754,4700,14,Student dorm,2027-01-22
+99,Shared flat - Jagtvej,Nørrebro,"Jagtvej 120, Nørrebro",55.699142,12.550193,5650,18,Shared flat,2027-01-03
+100,Studio - Griffenfeldsgade,Nørrebro,"Griffenfeldsgade 125, Nørrebro",55.704142,12.547065,10500,39,Studio,2027-01-01
+101,Studio - Nørre Allé,Nørrebro,"Nørre Allé 157, Nørrebro",55.695326,12.552944,9700,32,Studio,2027-02-06
+102,Shared flat - Blågårdsgade,Nørrebro,"Blågårdsgade 131, Nørrebro",55.705522,12.541168,4700,20,Shared flat,2027-02-07
+103,Studio - Nørre Allé,Nørrebro,"Nørre Allé 70, Nørrebro",55.693123,12.540811,9900,33,Studio,2027-02-24
+104,Studio - Elmegade,Nørrebro,"Elmegade 93, Nørrebro",55.692655,12.551734,10000,24,Studio,2027-01-17
+105,Shared flat - Lundtoftegade,Nørrebro,"Lundtoftegade 161, Nørrebro",55.701456,12.553239,4100,16,Shared flat,2026-11-07
+106,Student dorm - Mimersgade,Nørrebro,"Mimersgade 22, Nørrebro",55.704223,12.5439,4450,17,Student dorm,2026-11-01
+107,Studio - Gammel Kongevej,Frederiksberg,"Gammel Kongevej 161, Frederiksberg",55.678846,12.530562,9750,42,Studio,2026-11-29
+108,Student dorm - Peter Bangs Vej,Frederiksberg,"Peter Bangs Vej 103, Frederiksberg",55.675831,12.536638,4100,18,Student dorm,2027-01-23
+109,Studio - Smallegade,Frederiksberg,"Smallegade 48, Frederiksberg",55.669555,12.543021,10850,29,Studio,2027-02-17
+110,Shared flat - Godthåbsvej,Frederiksberg,"Godthåbsvej 80, Frederiksberg",55.676998,12.532936,4750,12,Shared flat,2027-01-21
+111,Shared flat - Godthåbsvej,Frederiksberg,"Godthåbsvej 144, Frederiksberg",55.680447,12.545495,5000,16,Shared flat,2027-02-02
+112,Student dorm - Åboulevard,Frederiksberg,"Åboulevard 115, Frederiksberg",55.671943,12.534921,5000,14,Student dorm,2026-11-27
+113,Student dorm - Åboulevard,Frederiksberg,"Åboulevard 74, Frederiksberg",55.674137,12.537289,3450,14,Student dorm,2026-12-07
+114,Studio - Howitzvej,Frederiksberg,"Howitzvej 69, Frederiksberg",55.676867,12.524525,10400,34,Studio,2026-12-31
+115,Shared flat - Gammel Kongevej,Frederiksberg,"Gammel Kongevej 180, Frederiksberg",55.67203,12.524952,6500,17,Shared flat,2026-12-07
+116,Studio - Smallegade,Frederiksberg,"Smallegade 119, Frederiksberg",55.678953,12.530002,7900,29,Studio,2026-12-06
+117,Shared flat - Gammel Kongevej,Frederiksberg,"Gammel Kongevej 175, Frederiksberg",55.679348,12.536353,6200,20,Shared flat,2027-01-10
+118,Shared flat - Howitzvej,Frederiksberg,"Howitzvej 96, Frederiksberg",55.682381,12.531081,6250,21,Shared flat,2027-01-20
+119,Studio - Godthåbsvej,Frederiksberg,"Godthåbsvej 38, Frederiksberg",55.680768,12.542391,9900,44,Studio,2026-12-09
+120,Shared flat - Peter Bangs Vej,Frederiksberg,"Peter Bangs Vej 87, Frederiksberg",55.681332,12.52139,4500,12,Shared flat,2026-12-06
+121,Shared flat - Frederiksberg Allé,Frederiksberg,"Frederiksberg Allé 14, Frederiksberg",55.674797,12.532874,5050,12,Shared flat,2026-11-06
+122,Student dorm - Pile Allé,Frederiksberg,"Pile Allé 77, Frederiksberg",55.681672,12.528535,3750,12,Student dorm,2027-02-26
+123,Student dorm - Diplomvej,Lundtofte,"Diplomvej 83, Lundtofte",55.785478,12.517596,2650,10,Student dorm,2027-02-12
+124,Student dorm - Lundtoftevej,Lundtofte,"Lundtoftevej 67, Lundtofte",55.789034,12.507489,3800,12,Student dorm,2027-01-03
+125,Student dorm - Lundtoftevej,Lundtofte,"Lundtoftevej 46, Lundtofte",55.785106,12.505842,3100,18,Student dorm,2026-11-30
+126,Student dorm - Diplomvej,Lundtofte,"Diplomvej 121, Lundtofte",55.786217,12.515949,2850,10,Student dorm,2026-11-06
+127,Student dorm - Fortunen,Lundtofte,"Fortunen 38, Lundtofte",55.789253,12.503835,3500,12,Student dorm,2026-12-28
+128,Shared flat - Akademivej,Lundtofte,"Akademivej 119, Lundtofte",55.77942,12.515475,4950,18,Shared flat,2027-01-03
+129,Student dorm - Fortunen,Lundtofte,"Fortunen 50, Lundtofte",55.786192,12.508533,3250,18,Student dorm,2027-02-19
+130,Studio - Lundtoftegårdsvej,Lundtofte,"Lundtoftegårdsvej 30, Lundtofte",55.788408,12.51058,8250,24,Studio,2026-12-09
+131,Student dorm - Lundtoftegårdsvej,Lundtofte,"Lundtoftegårdsvej 83, Lundtofte",55.789132,12.510334,2700,13,Student dorm,2027-01-28
+132,Student dorm - Lundtoftevej,Lundtofte,"Lundtoftevej 61, Lundtofte",55.785496,12.513344,3100,11,Student dorm,2027-01-28
+133,Shared flat - Ørholmvej,Lundtofte,"Ørholmvej 135, Lundtofte",55.785036,12.515973,3650,20,Shared flat,2027-01-23
+134,Studio - Rævehøjvej,Lundtofte,"Rævehøjvej 111, Lundtofte",55.784846,12.514617,7450,31,Studio,2027-02-28
+135,Studio - Anker Engelunds Vej,Lundtofte,"Anker Engelunds Vej 34, Lundtofte",55.785133,12.514026,6250,39,Studio,2027-01-14
+136,Shared flat - Lundtoftevej,Lundtofte,"Lundtoftevej 196, Lundtofte",55.786534,12.516878,3350,12,Shared flat,2027-02-09
+137,Student dorm - Fortunen,Lundtofte,"Fortunen 175, Lundtofte",55.78787,12.506066,3400,13,Student dorm,2027-01-03
+138,Shared flat - Rævehøjvej,Lundtofte,"Rævehøjvej 146, Lundtofte",55.7883,12.514365,5200,16,Shared flat,2026-11-18
+139,Student dorm - Lundtoftevej,Lundtofte,"Lundtoftevej 86, Lundtofte",55.78676,12.509228,2800,16,Student dorm,2026-12-19
+140,Student dorm - Lundtoftevej,Lundtofte,"Lundtoftevej 137, Lundtofte",55.788292,12.505218,2900,11,Student dorm,2027-01-21
+141,Studio - Ørholmvej,Lundtofte,"Ørholmvej 183, Lundtofte",55.781514,12.50484,8000,43,Studio,2027-01-17
+142,Student dorm - Anker Engelunds Vej,Lundtofte,"Anker Engelunds Vej 107, Lundtofte",55.787443,12.508958,3400,13,Student dorm,2027-02-02
+143,Studio - Gentoftegade,Gentofte,"Gentoftegade 101, Gentofte",55.747865,12.536492,7100,32,Studio,2026-11-12
+144,Student dorm - Baunegårdsvej,Gentofte,"Baunegårdsvej 161, Gentofte",55.757168,12.541699,4550,15,Student dorm,2027-01-26
+145,Student dorm - Hellerupvej,Gentofte,"Hellerupvej 77, Gentofte",55.761626,12.546267,4100,15,Student dorm,2026-12-20
+146,Shared flat - Gentoftevej,Gentofte,"Gentoftevej 73, Gentofte",55.75368,12.541674,4200,15,Shared flat,2026-12-18
+147,Shared flat - Gentofte Stationsvej,Gentofte,"Gentofte Stationsvej 146, Gentofte",55.743721,12.545233,4150,17,Shared flat,2026-11-30
+148,Studio - Ordrupvej,Gentofte,"Ordrupvej 196, Gentofte",55.748073,12.546154,8500,23,Studio,2026-11-23
+149,Student dorm - Hellerupvej,Gentofte,"Hellerupvej 18, Gentofte",55.751476,12.535856,4150,16,Student dorm,2027-02-24
+150,Student dorm - Hellerupvej,Gentofte,"Hellerupvej 63, Gentofte",55.750457,12.540263,4500,16,Student dorm,2027-01-31
+151,Studio - Gentoftevej,Gentofte,"Gentoftevej 118, Gentofte",55.746611,12.534937,6800,44,Studio,2026-11-09
+152,Shared flat - Bernstorffsvej,Gentofte,"Bernstorffsvej 149, Gentofte",55.741744,12.531958,5150,17,Shared flat,2027-01-14
+153,Student dorm - Gentofte Stationsvej,Gentofte,"Gentofte Stationsvej 75, Gentofte",55.749409,12.547376,4300,16,Student dorm,2027-01-10
+154,Shared flat - Bernstorffsvej,Gentofte,"Bernstorffsvej 7, Gentofte",55.751864,12.542074,4400,18,Shared flat,2027-02-01
+155,Student dorm - Gentoftevej,Gentofte,"Gentoftevej 77, Gentofte",55.749711,12.534349,4450,15,Student dorm,2026-12-02
+156,Shared flat - Gentofte Stationsvej,Gentofte,"Gentofte Stationsvej 176, Gentofte",55.752445,12.538016,5850,18,Shared flat,2027-01-25
+157,Shared flat - Hartmannsvej,Hellerup,"Hartmannsvej 67, Hellerup",55.732376,12.572672,4800,12,Shared flat,2026-11-30
+158,Studio - Tuborgvej,Hellerup,"Tuborgvej 57, Hellerup",55.729514,12.566309,9500,31,Studio,2026-12-29
+159,Shared flat - Rygaards Allé,Hellerup,"Rygaards Allé 37, Hellerup",55.731197,12.567025,5600,21,Shared flat,2027-02-23
+160,Shared flat - Tuborgvej,Hellerup,"Tuborgvej 33, Hellerup",55.732533,12.562212,4450,16,Shared flat,2026-12-01
+161,Studio - Hellerupvej,Hellerup,"Hellerupvej 15, Hellerup",55.733305,12.569042,8900,34,Studio,2026-12-26
+162,Shared flat - Rygaards Allé,Hellerup,"Rygaards Allé 164, Hellerup",55.72338,12.568593,5550,21,Shared flat,2027-01-28
+163,Studio - Strandvejen,Hellerup,"Strandvejen 187, Hellerup",55.727978,12.564038,10850,37,Studio,2026-12-12
+164,Studio - Rygaards Allé,Hellerup,"Rygaards Allé 43, Hellerup",55.732061,12.573726,9050,28,Studio,2027-02-19
+165,Student dorm - Onsgårdsvej,Hellerup,"Onsgårdsvej 176, Hellerup",55.727452,12.565936,4300,17,Student dorm,2026-11-08
+166,Shared flat - Strandvejen,Hellerup,"Strandvejen 31, Hellerup",55.730724,12.567928,5150,16,Shared flat,2027-02-19
+167,Shared flat - Onsgårdsvej,Hellerup,"Onsgårdsvej 15, Hellerup",55.729928,12.561106,6750,17,Shared flat,2026-12-27
+168,Shared flat - Hellerup Stationsvej,Hellerup,"Hellerup Stationsvej 117, Hellerup",55.732913,12.568557,5500,15,Shared flat,2026-11-05
+169,Studio - Charlottenlundvej,Charlottenlund,"Charlottenlundvej 151, Charlottenlund",55.753071,12.571741,8050,30,Studio,2027-01-19
+170,Shared flat - Charlottenlundvej,Charlottenlund,"Charlottenlundvej 179, Charlottenlund",55.754919,12.572544,5950,18,Shared flat,2027-01-07
+171,Studio - Traverbanevej,Charlottenlund,"Traverbanevej 81, Charlottenlund",55.753642,12.572753,8550,33,Studio,2026-12-12
+172,Student dorm - Skovgårdsvej,Charlottenlund,"Skovgårdsvej 27, Charlottenlund",55.752385,12.575788,4450,12,Student dorm,2027-01-18
+173,Shared flat - Charlottenlund Stationsvej,Charlottenlund,"Charlottenlund Stationsvej 188, Charlottenlund",55.75525,12.570917,4800,22,Shared flat,2027-02-12
+174,Student dorm - Bernstorffsvej,Charlottenlund,"Bernstorffsvej 57, Charlottenlund",55.750788,12.571599,4500,18,Student dorm,2026-12-05
+175,Shared flat - Charlottenlundvej,Charlottenlund,"Charlottenlundvej 154, Charlottenlund",55.753102,12.564231,5650,20,Shared flat,2027-02-23
+176,Studio - Strandvejen,Charlottenlund,"Strandvejen 104, Charlottenlund",55.754218,12.577941,9900,35,Studio,2026-12-18
+177,Shared flat - Charlottenlund Stationsvej,Charlottenlund,"Charlottenlund Stationsvej 73, Charlottenlund",55.751496,12.577102,6450,21,Shared flat,2026-12-24
+178,Shared flat - Jægersborg Allé,Charlottenlund,"Jægersborg Allé 89, Charlottenlund",55.754032,12.575906,5000,20,Shared flat,2027-01-15
+179,Studio - Buddingevej,Buddinge,"Buddingevej 188, Buddinge",55.749062,12.48719,8050,45,Studio,2027-02-26
+180,Studio - Tingkærvej,Buddinge,"Tingkærvej 140, Buddinge",55.756291,12.484626,7700,37,Studio,2026-11-29
+181,Student dorm - Gladsaxevej,Buddinge,"Gladsaxevej 58, Buddinge",55.74869,12.492066,3750,12,Student dorm,2026-11-27
+182,Student dorm - Tingkærvej,Buddinge,"Tingkærvej 91, Buddinge",55.746771,12.486482,3800,12,Student dorm,2027-02-04
+183,Studio - Buddingevej,Buddinge,"Buddingevej 91, Buddinge",55.742764,12.491606,5950,44,Studio,2027-02-28
+184,Shared flat - Buddingevej,Buddinge,"Buddingevej 58, Buddinge",55.757675,12.489434,3450,22,Shared flat,2027-02-26
+185,Studio - Buddingevej,Buddinge,"Buddingevej 45, Buddinge",55.747235,12.493671,5650,39,Studio,2027-01-19
+186,Student dorm - Tingkærvej,Buddinge,"Tingkærvej 49, Buddinge",55.745949,12.489376,3550,17,Student dorm,2026-12-31
+187,Studio - Søborg Hovedgade,Buddinge,"Søborg Hovedgade 137, Buddinge",55.75166,12.502601,8950,29,Studio,2027-01-27
+188,Shared flat - Gladsaxevej,Buddinge,"Gladsaxevej 74, Buddinge",55.749334,12.496638,4000,15,Shared flat,2027-01-20
+189,Studio - Tingkærvej,Buddinge,"Tingkærvej 79, Buddinge",55.743981,12.500926,8050,39,Studio,2026-12-09
+190,Shared flat - Tingkærvej,Buddinge,"Tingkærvej 114, Buddinge",55.746086,12.49362,3500,15,Shared flat,2027-02-14
+191,Shared flat - Buddingevej,Buddinge,"Buddingevej 46, Buddinge",55.743243,12.495738,4150,21,Shared flat,2026-11-01
+192,Student dorm - Tingkærvej,Buddinge,"Tingkærvej 69, Buddinge",55.745973,12.50377,2850,10,Student dorm,2026-11-21
+193,Studio - Høje Gladsaxe,Søborg,"Høje Gladsaxe 9, Søborg",55.7355,12.50383,6700,35,Studio,2026-11-12
+194,Student dorm - Vandtårnsvej,Søborg,"Vandtårnsvej 108, Søborg",55.736641,12.50746,3300,12,Student dorm,2027-01-30
+195,Student dorm - Gyngemose Parkvej,Søborg,"Gyngemose Parkvej 193, Søborg",55.734436,12.508088,2750,13,Student dorm,2026-11-15
+196,Student dorm - Søborg Torv,Søborg,"Søborg Torv 140, Søborg",55.740415,12.509119,2850,18,Student dorm,2027-02-27
+197,Shared flat - Vandtårnsvej,Søborg,"Vandtårnsvej 191, Søborg",55.73692,12.508008,5000,16,Shared flat,2027-02-26
+198,Student dorm - Søborg Torv,Søborg,"Søborg Torv 51, Søborg",55.73512,12.506452,3400,16,Student dorm,2027-01-28
+199,Studio - Marielundvej,Søborg,"Marielundvej 107, Søborg",55.743347,12.505497,7500,30,Studio,2026-11-06
+200,Student dorm - Kildebakkegårds Allé,Søborg,"Kildebakkegårds Allé 21, Søborg",55.732708,12.507484,3400,11,Student dorm,2027-02-08
+201,Student dorm - Kildebakkegårds Allé,Søborg,"Kildebakkegårds Allé 91, Søborg",55.738086,12.499971,3550,17,Student dorm,2027-01-07
+202,Student dorm - Søborg Hovedgade,Søborg,"Søborg Hovedgade 155, Søborg",55.73127,12.506078,2900,17,Student dorm,2027-01-17
+203,Shared flat - Søborghus Park,Søborg,"Søborghus Park 95, Søborg",55.740329,12.50644,3750,17,Shared flat,2026-11-08
+204,Student dorm - Marielundvej,Søborg,"Marielundvej 179, Søborg",55.732979,12.517028,2950,10,Student dorm,2026-11-12
+205,Student dorm - Kildebakkegårds Allé,Søborg,"Kildebakkegårds Allé 37, Søborg",55.736111,12.504045,3150,12,Student dorm,2026-12-09
+206,Shared flat - Søborg Hovedgade,Søborg,"Søborg Hovedgade 84, Søborg",55.737631,12.513391,5000,12,Shared flat,2026-11-25
+207,Student dorm - Klausdalsbrovej,Gladsaxe,"Klausdalsbrovej 92, Gladsaxe",55.730264,12.466991,2650,11,Student dorm,2027-01-14
+208,Studio - Søborg Hovedgade,Gladsaxe,"Søborg Hovedgade 29, Gladsaxe",55.740404,12.480499,5100,27,Studio,2027-02-28
+209,Student dorm - Hovedvejen,Gladsaxe,"Hovedvejen 184, Gladsaxe",55.733309,12.481402,2750,17,Student dorm,2027-02-05
+210,Shared flat - Klausdalsbrovej,Gladsaxe,"Klausdalsbrovej 159, Gladsaxe",55.735829,12.479988,3400,19,Shared flat,2027-01-10
+211,Student dorm - Skovbrynet,Gladsaxe,"Skovbrynet 7, Gladsaxe",55.741397,12.485764,2950,16,Student dorm,2027-01-10
+212,Shared flat - Hovedvejen,Gladsaxe,"Hovedvejen 161, Gladsaxe",55.735758,12.475494,3850,20,Shared flat,2027-02-20
+213,Shared flat - Skovbrynet,Gladsaxe,"Skovbrynet 59, Gladsaxe",55.741264,12.473155,4150,16,Shared flat,2027-01-19
+214,Student dorm - Skovbrynet,Gladsaxe,"Skovbrynet 62, Gladsaxe",55.735354,12.488577,3450,18,Student dorm,2026-11-20
+215,Student dorm - Hovedvejen,Gladsaxe,"Hovedvejen 107, Gladsaxe",55.733801,12.477699,3550,18,Student dorm,2026-12-01
+216,Shared flat - Klausdalsbrovej,Gladsaxe,"Klausdalsbrovej 132, Gladsaxe",55.737756,12.487345,3850,13,Shared flat,2027-02-22
+217,Shared flat - Klausdalsbrovej,Gladsaxe,"Klausdalsbrovej 188, Gladsaxe",55.735589,12.474354,4150,12,Shared flat,2027-01-21
+218,Studio - Gladsaxe Møllevej,Gladsaxe,"Gladsaxe Møllevej 41, Gladsaxe",55.727252,12.465754,4950,35,Studio,2026-12-26
+219,Student dorm - Søborg Hovedgade,Gladsaxe,"Søborg Hovedgade 171, Gladsaxe",55.735412,12.490181,2850,16,Student dorm,2027-01-07
+220,Studio - Gladsaxevej,Gladsaxe,"Gladsaxevej 49, Gladsaxe",55.727409,12.479566,8400,41,Studio,2027-02-24
+221,Student dorm - Måløvvej,Ballerup,"Måløvvej 116, Ballerup",55.725256,12.358185,2500,13,Student dorm,2026-12-15
+222,Shared flat - Måløvvej,Ballerup,"Måløvvej 146, Ballerup",55.72847,12.339939,3700,22,Shared flat,2027-01-12
+223,Shared flat - Baltorpvej,Ballerup,"Baltorpvej 45, Ballerup",55.72429,12.363593,3450,19,Shared flat,2027-02-09
+224,Studio - Baltorpvej,Ballerup,"Baltorpvej 102, Ballerup",55.728687,12.360508,7000,35,Studio,2026-12-26
+225,Shared flat - Hold-An Vej,Ballerup,"Hold-An Vej 28, Ballerup",55.7295,12.346547,3750,22,Shared flat,2026-11-05
+226,Student dorm - Park Alle,Ballerup,"Park Alle 99, Ballerup",55.729043,12.363143,2500,14,Student dorm,2026-12-12
+227,Shared flat - Linde Allé,Ballerup,"Linde Allé 50, Ballerup",55.731454,12.371188,4100,22,Shared flat,2026-11-10
+228,Shared flat - Måløvvej,Ballerup,"Måløvvej 73, Ballerup",55.72601,12.36088,3900,16,Shared flat,2026-11-05
+229,Studio - Linde Allé,Ballerup,"Linde Allé 110, Ballerup",55.731071,12.352528,7750,31,Studio,2026-12-07
+230,Studio - Banegårdspladsen,Ballerup,"Banegårdspladsen 1, Ballerup",55.723787,12.360339,5200,39,Studio,2027-02-09
+231,Studio - Park Alle,Ballerup,"Park Alle 159, Ballerup",55.727753,12.355971,4900,26,Studio,2026-12-24
+232,Student dorm - Linde Allé,Ballerup,"Linde Allé 40, Ballerup",55.727891,12.360514,2500,16,Student dorm,2027-02-24
+233,Shared flat - Måløvvej,Ballerup,"Måløvvej 124, Ballerup",55.722784,12.36377,4600,18,Shared flat,2027-02-10
+234,Shared flat - Hold-An Vej,Ballerup,"Hold-An Vej 194, Ballerup",55.732102,12.359076,4650,16,Shared flat,2027-02-16
+235,Shared flat - Hørkær,Herlev,"Hørkær 56, Herlev",55.722294,12.440999,3750,13,Shared flat,2026-12-14
+236,Student dorm - Herlev Hovedgade,Herlev,"Herlev Hovedgade 39, Herlev",55.724778,12.436432,3200,10,Student dorm,2027-02-20
+237,Student dorm - Herlev Hovedgade,Herlev,"Herlev Hovedgade 164, Herlev",55.716389,12.453323,3100,15,Student dorm,2026-11-27
+238,Studio - Turkisvej,Herlev,"Turkisvej 72, Herlev",55.727994,12.44003,5050,25,Studio,2026-11-19
+239,Shared flat - Herlev Ringvej,Herlev,"Herlev Ringvej 133, Herlev",55.724472,12.445963,3450,17,Shared flat,2027-01-15
+240,Shared flat - Herlev Bygade,Herlev,"Herlev Bygade 26, Herlev",55.717542,12.449666,3250,17,Shared flat,2026-12-12
+241,Shared flat - Herlev Ringvej,Herlev,"Herlev Ringvej 66, Herlev",55.72719,12.44217,4050,16,Shared flat,2027-02-01
+242,Student dorm - Herlev Ringvej,Herlev,"Herlev Ringvej 33, Herlev",55.724189,12.436458,2750,16,Student dorm,2026-12-23
+243,Student dorm - Hørkær,Herlev,"Hørkær 165, Herlev",55.72247,12.436352,3100,14,Student dorm,2026-11-13
+244,Shared flat - Tvedvangen,Herlev,"Tvedvangen 20, Herlev",55.721828,12.42403,3900,22,Shared flat,2026-12-29
+245,Student dorm - Herlev Stationsvej,Herlev,"Herlev Stationsvej 144, Herlev",55.718215,12.450747,2550,15,Student dorm,2027-01-16
+246,Shared flat - Turkisvej,Herlev,"Turkisvej 144, Herlev",55.722335,12.438393,4550,19,Shared flat,2026-11-08
+247,Studio - Classensgade,Østerbro,"Classensgade 39, Østerbro",55.711695,12.576415,9450,29,Studio,2027-02-11
+248,Studio - Jagtvej,Østerbro,"Jagtvej 141, Østerbro",55.710081,12.57329,8500,37,Studio,2026-12-15
+249,Shared flat - Løgstørgade,Østerbro,"Løgstørgade 107, Østerbro",55.702884,12.570035,5900,15,Shared flat,2026-11-26
+250,Shared flat - Nordre Frihavnsgade,Østerbro,"Nordre Frihavnsgade 45, Østerbro",55.706957,12.565427,4750,18,Shared flat,2027-02-16
+251,Studio - Nordre Frihavnsgade,Østerbro,"Nordre Frihavnsgade 38, Østerbro",55.70844,12.579884,10100,26,Studio,2027-02-14
+252,Student dorm - Trianglen,Østerbro,"Trianglen 161, Østerbro",55.70981,12.56997,3750,12,Student dorm,2026-11-18
+253,Student dorm - Jagtvej,Østerbro,"Jagtvej 30, Østerbro",55.705008,12.571513,4100,12,Student dorm,2026-11-09
+254,Studio - Trianglen,Østerbro,"Trianglen 88, Østerbro",55.709278,12.570951,7650,30,Studio,2027-02-07
+255,Student dorm - Jagtvej,Østerbro,"Jagtvej 144, Østerbro",55.706322,12.579553,4550,11,Student dorm,2026-11-29
+256,Shared flat - Jagtvej,Østerbro,"Jagtvej 61, Østerbro",55.707217,12.579806,5000,14,Shared flat,2027-02-17
+257,Studio - Østerbrogade,Østerbro,"Østerbrogade 187, Østerbro",55.711198,12.575386,10600,45,Studio,2027-01-14
+258,Shared flat - Århusgade,Østerbro,"Århusgade 178, Østerbro",55.706397,12.574827,5200,12,Shared flat,2027-01-31
+259,Student dorm - Strandboulevarden,Østerbro,"Strandboulevarden 96, Østerbro",55.708975,12.579843,4250,14,Student dorm,2027-01-31
+260,Studio - Øster Farimagsgade,Østerbro,"Øster Farimagsgade 22, Østerbro",55.70393,12.580836,10500,45,Studio,2027-02-01
+261,Studio - Nordre Frihavnsgade,Østerbro,"Nordre Frihavnsgade 178, Østerbro",55.709688,12.578213,7750,36,Studio,2027-02-07
+262,Studio - Århusgade,Østerbro,"Århusgade 69, Østerbro",55.70443,12.579822,7300,26,Studio,2026-11-27
+263,Student dorm - Lygten,Nordvest,"Lygten 190, Nordvest",55.702111,12.518634,3550,11,Student dorm,2027-01-20
+264,Student dorm - Tomsgårdsvej,Nordvest,"Tomsgårdsvej 163, Nordvest",55.702946,12.524616,2850,16,Student dorm,2026-12-06
+265,Studio - Rentemestervej,Nordvest,"Rentemestervej 48, Nordvest",55.701088,12.519926,6250,32,Studio,2026-11-01
+266,Shared flat - Lygten,Nordvest,"Lygten 51, Nordvest",55.702664,12.529076,4050,21,Shared flat,2027-01-28
+267,Student dorm - Lygten,Nordvest,"Lygten 1, Nordvest",55.707409,12.513538,2700,11,Student dorm,2026-11-26
+268,Shared flat - Lygten,Nordvest,"Lygten 162, Nordvest",55.700828,12.526274,4750,16,Shared flat,2026-11-19
+269,Student dorm - Tomsgårdsvej,Nordvest,"Tomsgårdsvej 40, Nordvest",55.701769,12.51857,3800,15,Student dorm,2027-01-03
+270,Shared flat - Tomsgårdsvej,Nordvest,"Tomsgårdsvej 197, Nordvest",55.70522,12.528951,5100,14,Shared flat,2026-11-09
+271,Shared flat - Frederikssundsvej,Nordvest,"Frederikssundsvej 151, Nordvest",55.707804,12.534688,3700,14,Shared flat,2026-11-21
+272,Shared flat - Tomsgårdsvej,Nordvest,"Tomsgårdsvej 58, Nordvest",55.704242,12.525676,4850,14,Shared flat,2027-01-16
+273,Student dorm - Frederikssundsvej,Nordvest,"Frederikssundsvej 51, Nordvest",55.703799,12.522877,3200,12,Student dorm,2027-02-20
+274,Studio - Lygten,Nordvest,"Lygten 80, Nordvest",55.700611,12.530511,7650,40,Studio,2026-12-23
+275,Student dorm - Rentemestervej,Nordvest,"Rentemestervej 184, Nordvest",55.707802,12.512747,2950,10,Student dorm,2027-01-02
+276,Studio - Bispevej,Nordvest,"Bispevej 62, Nordvest",55.700343,12.527887,5700,40,Studio,2026-11-15
+277,Studio - Vanløse Allé,Vanløse,"Vanløse Allé 146, Vanløse",55.690701,12.48155,7600,39,Studio,2027-02-27
+278,Studio - Jernbane Allé,Vanløse,"Jernbane Allé 150, Vanløse",55.685249,12.485442,6450,34,Studio,2026-12-08
+279,Shared flat - Vanløse Stationsvej,Vanløse,"Vanløse Stationsvej 117, Vanløse",55.686321,12.47728,5350,14,Shared flat,2027-02-04
+280,Studio - Ålekistevej,Vanløse,"Ålekistevej 136, Vanløse",55.686102,12.471972,8700,45,Studio,2026-12-25
+281,Studio - Bogholder Allé,Vanløse,"Bogholder Allé 184, Vanløse",55.69607,12.474811,8050,33,Studio,2027-01-19
+282,Studio - Jernbane Allé,Vanløse,"Jernbane Allé 19, Vanløse",55.687851,12.481512,6650,40,Studio,2027-01-01
+283,Shared flat - Vanløse Stationsvej,Vanløse,"Vanløse Stationsvej 196, Vanløse",55.687513,12.484236,5050,15,Shared flat,2026-11-25
+284,Shared flat - Ålekistevej,Vanløse,"Ålekistevej 132, Vanløse",55.684241,12.479794,3950,19,Shared flat,2027-02-19
+285,Shared flat - Vanløse Stationsvej,Vanløse,"Vanløse Stationsvej 100, Vanløse",55.68457,12.485392,5250,12,Shared flat,2027-01-30
+286,Shared flat - Grøndals Parkvej,Vanløse,"Grøndals Parkvej 190, Vanløse",55.684968,12.471939,5250,20,Shared flat,2026-11-27
+287,Studio - Ålekistevej,Vanløse,"Ålekistevej 44, Vanløse",55.688559,12.478668,6500,27,Studio,2027-02-04
+288,Student dorm - Ålekistevej,Vanløse,"Ålekistevej 192, Vanløse",55.685125,12.48236,3850,14,Student dorm,2027-02-20
+289,Shared flat - Valby Langgade,Valby,"Valby Langgade 90, Valby",55.664787,12.522032,5150,20,Shared flat,2027-02-09
+290,Student dorm - Valby Torv,Valby,"Valby Torv 116, Valby",55.66337,12.509643,4000,18,Student dorm,2027-01-21
+291,Student dorm - Carl Jacobsens Vej,Valby,"Carl Jacobsens Vej 34, Valby",55.658714,12.522168,2900,10,Student dorm,2026-12-16
+292,Studio - Valby Langgade,Valby,"Valby Langgade 15, Valby",55.664171,12.510082,7650,40,Studio,2026-11-11
+293,Shared flat - Annexstræde,Valby,"Annexstræde 177, Valby",55.663683,12.514497,4850,16,Shared flat,2026-12-20
+294,Student dorm - Toftegårds Allé,Valby,"Toftegårds Allé 94, Valby",55.66308,12.510816,3100,11,Student dorm,2026-12-21
+295,Student dorm - Carl Jacobsens Vej,Valby,"Carl Jacobsens Vej 169, Valby",55.658815,12.519881,3900,10,Student dorm,2027-02-14
+296,Studio - Toftegårds Allé,Valby,"Toftegårds Allé 62, Valby",55.667193,12.511091,8950,29,Studio,2026-11-14
+297,Shared flat - Toftegårds Allé,Valby,"Toftegårds Allé 58, Valby",55.666189,12.526196,4650,18,Shared flat,2026-11-19
+298,Student dorm - Lyshøjgårdsvej,Valby,"Lyshøjgårdsvej 139, Valby",55.660845,12.511969,2850,14,Student dorm,2027-01-30
+299,Shared flat - Annexstræde,Valby,"Annexstræde 18, Valby",55.667,12.51022,4900,14,Shared flat,2027-02-01
+300,Studio - Annexstræde,Valby,"Annexstræde 110, Valby",55.664074,12.507924,7350,36,Studio,2026-11-10

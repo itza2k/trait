@@ -20,7 +20,7 @@ from google_ratings import api_key_from_env as google_key_from_env
 from google_ratings import attach_google_ratings
 from live_listings import api_key_from_env, fetch_live_listings
 from osm_features import DTU, TRAVEL_MODES, access_id_from_env, add_features
-from recommender import CRITERIA, google_rating_fill, model_feature_dict, rank_listings, sensitivity
+from recommender import CRITERIA, google_rating_fill, google_ratings_all_missing, model_feature_dict, rank_listings, sensitivity
 
 DATA_DIR = Path(__file__).parent / "data"
 LISTINGS_CSV = DATA_DIR / "listings.csv"
@@ -45,12 +45,14 @@ DEFAULTS = {
 
 MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car", "transit": "Transit"}
 _MAPS_TRAVEL = {"walk": "walking", "bike": "bicycling", "car": "driving", "transit": "transit"}
-ALGORITHMS = ("weighted", "pareto", "xgboost")
+ALGORITHMS = ("weighted", "pareto", "xgboost", "lambdamart")
 ALGO_LABEL = {
     "weighted": "Weighted sum",
     "pareto": "Pareto + weighted",
     "xgboost": "XGBoost (learn from feedback)",
+    "lambdamart": "LambdaMART (learn to rank)",
 }
+LEARNED_ALGORITHMS = {"xgboost", "lambdamart"}
 PLATFORM = {
     "pks.dk": ("PKS", "blue"),
     "s.dk": ("s.dk", "green"),
@@ -200,15 +202,20 @@ def render_card(r: pd.Series, rating_fill: float) -> None:
                 st.caption(f"[Open on {name}]({url})")
             st.write(r["explanation"])
         with mid:
-            score_label = "Save likelihood" if r["algorithm_used"] == "xgboost" else "Suitability"
+            used = r["algorithm_used"]
+            if used == "xgboost":
+                score_label = "Save likelihood"
+                score_help = "Model estimate from previous Save/Reject feedback, not a guarantee."
+            elif used == "lambdamart":
+                score_label = "Ranking score"
+                score_help = "LambdaMART ranking score from previous Save/Reject preferences, scaled to 0-100. Not a guarantee."
+            else:
+                score_label = "Suitability"
+                score_help = None
             st.metric(
                 score_label,
                 f"{r['score']:.0f} / 100",
-                help=(
-                    "Model estimate from previous Save/Reject feedback, not a guarantee."
-                    if r["algorithm_used"] == "xgboost"
-                    else None
-                ),
+                help=score_help,
             )
             if r.get("google_rating_missing"):
                 google = "Google rating: —"
@@ -392,7 +399,9 @@ def main() -> None:
             format_func=ALGO_LABEL.get,
             key="algorithm",
             help="Pareto ranks non-dominated listings first, then uses the weights below within each tier. "
-                 "XGBoost learns from Save/Reject feedback and uses weighted ranking until enough feedback is available.",
+                 "XGBoost learns a save/reject classifier from feedback. "
+                 "LambdaMART (xgboost rank:pairwise) learns pairwise ranking: saved listings are preferred to rejected ones. "
+                 "Both learned methods use weighted ranking until enough feedback is available.",
         )
         st.subheader("Get to DTU")
         st.checkbox(
@@ -452,6 +461,8 @@ def main() -> None:
             key="commute_mode",
             help="Which travel time the commute factor and the time limit use.",
         )
+        if google_ratings_all_missing(df):
+            st.caption("No Google ratings are available, so that criterion is left out of weighted and Pareto ranking.")
         if st.session_state["algorithm"] in ("weighted", "pareto"):
             if st.session_state["algorithm"] == "pareto":
                 st.caption("Weights order listings within each Pareto tier (0-10).")
@@ -510,18 +521,18 @@ def main() -> None:
                "the sidebar choice picks which time that factor and the time limit use.")
 
     if ranked.empty:
-        if st.session_state["algorithm"] == "xgboost":
-            st.caption("XGBoost uses weighted ranking until enough saved/rejected feedback is available.")
+        if st.session_state["algorithm"] in LEARNED_ALGORITHMS:
+            st.caption("Learned ranking uses the weighted score until enough saved/rejected feedback is available.")
         st.warning("No listings match your constraints. Try raising the rent or commute limits.")
         return
 
-    if st.session_state["algorithm"] in ("xgboost", "pareto"):
-        if ranked["algorithm_used"].iloc[0] == "xgboost":
-            st.success(ranked["ranking_status"].iloc[0])
-        elif ranked["algorithm_used"].iloc[0] == "pareto":
-            st.info(ranked["ranking_status"].iloc[0])
+    used = ranked["algorithm_used"].iloc[0]
+    status = ranked["ranking_status"].iloc[0]
+    if st.session_state["algorithm"] in LEARNED_ALGORITHMS or st.session_state["algorithm"] == "pareto" or "Google ratings are all missing" in status:
+        if used in LEARNED_ALGORITHMS:
+            st.success(status)
         else:
-            st.info(ranked["ranking_status"].iloc[0])
+            st.info(status)
 
     mode = st.session_state["commute_mode"]
     mode_metrics = st.columns(len(TRAVEL_MODES))
@@ -563,6 +574,8 @@ def main() -> None:
     with tab_why:
         if top["algorithm_used"].iloc[0] == "xgboost":
             st.write("XGBoost estimates save preference from feedback; it does not produce weighted factor contributions.")
+        elif top["algorithm_used"].iloc[0] == "lambdamart":
+            st.write("LambdaMART ranks listings from Save/Reject preferences; it does not produce weighted factor contributions.")
         else:
             render_breakdown(top)
     with tab_cmp:

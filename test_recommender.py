@@ -181,3 +181,121 @@ def test_pareto_ranks_non_dominated_listings_before_weighted_ordering():
     assert ranked["pareto_tier"].tolist() == [1, 1, 2]
     assert ranked["score"].tolist() == [100.0, 0.0, 50.0]
     assert set(ranked["algorithm_used"]) == {"pareto"}
+
+
+def test_lambdamart_cold_starts_safely():
+    df = sample_listings()
+    weights = {"rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1}
+
+    ranked = rank_listings(df, weights, 12000, 120, algorithm="lambdamart")
+
+    assert set(ranked["algorithm_used"]) == {"weighted"}
+    assert "using weighted ranking" in ranked["ranking_status"].iloc[0].lower()
+    assert "0 saves, 0 rejects" in ranked["ranking_status"].iloc[0]
+    assert ranked["score"].between(0, 100).all()
+
+
+def test_lambdamart_trains_from_feedback_and_prefers_saved_listings():
+    df = sample_listings()
+    weights = {"rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1}
+
+    ranked = rank_listings(
+        df,
+        weights,
+        12000,
+        120,
+        algorithm="lambdamart",
+        feedback=feedback_for(df),
+    )
+
+    assert set(ranked["algorithm_used"]) == {"lambdamart"}
+    assert ranked["score"].between(0, 100).all()
+    assert ranked.iloc[0]["id"] <= 6
+    assert "LambdaMART" in ranked.iloc[0]["explanation"]
+    assert "12 saved/rejected feedback examples" in ranked["ranking_status"].iloc[0]
+
+    assert ranked["score"].nunique() > 1
+
+
+def test_lambdamart_follows_feedback_not_just_rent():
+    df = sample_listings()
+    weights = {"rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1}
+    feedback = feedback_for(df)
+    feedback["action"] = ["reject"] * 6 + ["save"] * 6
+
+    ranked = rank_listings(
+        df,
+        weights,
+        12000,
+        120,
+        algorithm="lambdamart",
+        feedback=feedback,
+    )
+
+    assert set(ranked["algorithm_used"]) == {"lambdamart"}
+    assert ranked.iloc[0]["id"] >= 7
+    assert ranked["score"].nunique() > 1
+
+
+def test_lambdamart_ignores_feedback_without_feature_snapshots():
+    df = sample_listings()
+    weights = {"rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1}
+    legacy_feedback = pd.DataFrame(
+        [{"user_id": "old-user", "listing_id": 1, "action": "save"}]
+    )
+
+    ranked = rank_listings(
+        df,
+        weights,
+        12000,
+        120,
+        algorithm="lambdamart",
+        feedback=legacy_feedback,
+    )
+
+    assert set(ranked["algorithm_used"]) == {"weighted"}
+
+
+def test_all_missing_google_ratings_are_left_out_of_weighted_scoring():
+    df = sample_listings()
+    df["google_rating"] = float("nan")
+    df["google_rating_missing"] = 1
+    weights_with_google = {
+        "rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1, "google": 10,
+    }
+    weights_without_google = {
+        "rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1, "google": 0,
+    }
+
+    ranked_with = rank_listings(df, weights_with_google, 12000, 120, algorithm="weighted")
+    ranked_without = rank_listings(df, weights_without_google, 12000, 120, algorithm="weighted")
+
+    assert ranked_with["id"].tolist() == ranked_without["id"].tolist()
+    assert ranked_with["score"].tolist() == ranked_without["score"].tolist()
+    assert ranked_with["contrib_google"].eq(0).all()
+    status = ranked_with["ranking_status"].iloc[0].lower()
+    assert "google" in status and "missing" in status
+
+
+def test_partial_google_ratings_still_use_median_fill_and_can_change_ranking():
+    df = sample_listings().copy()
+    df["monthly_rent_dkk"] = 5000
+    df["commute_min"] = 20
+    df["nearest_stop_m"] = 200
+    df["n_supermarkets_1km"] = 2
+    df["n_gyms_1km"] = 1
+    df["google_rating"] = [5.0, 4.8, 4.6, 4.4, 4.2, 4.0, 2.0, 1.8, 1.6, 1.4, 1.2, float("nan")]
+    df["google_rating_missing"] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    equal_weights = {"rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1, "google": 0}
+    google_weights = {"rent": 1, "commute": 1, "transport": 1, "supermarkets": 1, "gyms": 1, "google": 10}
+
+    fill = google_rating_fill(df)
+    features = model_feature_dict(df.iloc[11], fill)
+    assert features["google_rating_missing"] == 1.0
+    assert features["google_rating"] == fill
+
+    ranked_equal = rank_listings(df, equal_weights, 12000, 120, algorithm="weighted")
+    ranked_google = rank_listings(df, google_weights, 12000, 120, algorithm="weighted")
+    assert ranked_google.iloc[0]["id"] == 1
+    assert ranked_equal["score"].tolist() != ranked_google["score"].tolist()
+    assert "Google ratings are all missing" not in ranked_google["ranking_status"].iloc[0]

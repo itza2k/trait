@@ -3,9 +3,11 @@
 Pipeline: hard constraints -> min-max normalisation -> weighted sum ->
 ranking + natural-language explanation.
 
-`rank_listings` is the single entry point used by the UI. A learning-to-rank
-model (LambdaMART / CatBoostRanker) can later replace `score_listings` while
-keeping the same inputs and outputs.
+`rank_listings` is the single entry point used by the UI. Supported algorithms:
+weighted sum, Pareto + weighted, XGBoost (save/reject classifier) and
+LambdaMART via xgboost `rank:pairwise` (`algorithm="lambdamart"`). Learned models replace
+the suitability score but keep the same inputs and outputs. They fall back to
+the weighted score until there are enough Save/Reject examples.
 """
 from __future__ import annotations
 
@@ -56,6 +58,10 @@ MODEL_FEATURES = (
 )
 MIN_FEEDBACK_EXAMPLES = 10
 MIN_FEEDBACK_PER_CLASS = 4
+GOOGLE_ALL_MISSING_NOTE = (
+    "Google ratings are all missing, so the Google rating criterion is left "
+    "out of weighted and Pareto scoring."
+)
 
 
 # --------------------------------------------------------------------------
@@ -67,6 +73,25 @@ def normalise_weights(weights: dict[str, float]) -> dict[str, float]:
     if total == 0:
         return {c.key: 1 / len(CRITERIA) for c in CRITERIA}
     return {c.key: max(weights.get(c.key, 0), 0) / total for c in CRITERIA}
+
+
+def google_ratings_all_missing(df: pd.DataFrame) -> bool:
+    """True when no listing has a usable Google rating."""
+    if "google_rating" not in df.columns:
+        return True
+    ratings = pd.to_numeric(df["google_rating"], errors="coerce")
+    if "google_rating_missing" in df.columns:
+        flags = pd.to_numeric(df["google_rating_missing"], errors="coerce").fillna(1)
+        ratings = ratings[flags.eq(0)]
+    return ratings.dropna().empty
+
+
+def scoring_weights(weights: dict[str, float], df: pd.DataFrame) -> dict[str, float]:
+    """Normalised weights, with Google dropped when every rating is missing."""
+    effective = dict(weights)
+    if google_ratings_all_missing(df):
+        effective["google"] = 0
+    return normalise_weights(effective)
 
 
 def add_normalised(df: pd.DataFrame) -> pd.DataFrame:
@@ -179,11 +204,11 @@ def _feature_rows(df: pd.DataFrame) -> tuple[tuple[float, ...], ...]:
     return tuple(rows)
 
 
-def _training_examples(feedback: pd.DataFrame | None) -> tuple[
-    tuple[tuple[float, ...], ...], tuple[int, ...]
-]:
+def _latest_feedback_map(
+    feedback: pd.DataFrame | None,
+) -> dict[tuple[str, str], tuple[tuple[float, ...], int]]:
     if feedback is None or not {"action", "feature_snapshot"}.issubset(feedback.columns):
-        return (), ()
+        return {}
 
     latest: dict[tuple[str, str], tuple[tuple[float, ...], int]] = {}
     for _, record in feedback.iterrows():
@@ -200,9 +225,58 @@ def _training_examples(feedback: pd.DataFrame | None) -> tuple[
         user_id = str(record.get("user_id", ""))
         listing_key = str(record.get("listing_key", record.get("listing_id", "")))
         latest[(user_id, listing_key)] = (row, int(action == "save"))
+    return latest
 
-    examples = tuple(latest.values())
+
+def _training_examples(feedback: pd.DataFrame | None) -> tuple[
+    tuple[tuple[float, ...], ...], tuple[int, ...]
+]:
+    examples = tuple(_latest_feedback_map(feedback).values())
     return tuple(row for row, _ in examples), tuple(label for _, label in examples)
+
+
+def _grouped_training_examples(feedback: pd.DataFrame | None) -> tuple[
+    tuple[tuple[float, ...], ...], tuple[int, ...], tuple[int, ...]
+]:
+    """Feedback rows grouped by user, for LambdaMART query groups."""
+    items = [
+        (user_id, row, label)
+        for (user_id, _key), (row, label) in _latest_feedback_map(feedback).items()
+    ]
+    items.sort(key=lambda item: item[0])
+    rows: list[tuple[float, ...]] = []
+    labels: list[int] = []
+    groups: list[int] = []
+    index = 0
+    while index < len(items):
+        user_id = items[index][0]
+        end = index
+        while end < len(items) and items[end][0] == user_id:
+            rows.append(items[end][1])
+            labels.append(items[end][2])
+            end += 1
+        groups.append(end - index)
+        index = end
+    return tuple(rows), tuple(labels), tuple(groups)
+
+
+def _enough_feedback(labels: tuple[int, ...]) -> bool:
+    saved = sum(labels)
+    rejected = len(labels) - saved
+    return (
+        len(labels) >= MIN_FEEDBACK_EXAMPLES
+        and min(saved, rejected) >= MIN_FEEDBACK_PER_CLASS
+    )
+
+
+def _cold_start_status(name: str, labels: tuple[int, ...]) -> str:
+    saved = sum(labels)
+    rejected = len(labels) - saved
+    return (
+        f"Using weighted ranking: {name} has {len(labels)}/{MIN_FEEDBACK_EXAMPLES} "
+        f"feedback examples ({saved} saves, {rejected} rejects); it needs "
+        f"at least {MIN_FEEDBACK_PER_CLASS} of each."
+    )
 
 
 @lru_cache(maxsize=8)
@@ -229,18 +303,55 @@ def _fit_xgboost(
     )
 
 
+@lru_cache(maxsize=8)
+def _fit_lambdamart(
+    rows: tuple[tuple[float, ...], ...],
+    labels: tuple[int, ...],
+    group_sizes: tuple[int, ...],
+):
+    # Native xgboost API so LambdaMART does not need scikit-learn (XGBRanker does).
+    import xgboost as xgb
+
+    training = xgb.DMatrix(rows, label=labels)
+    training.set_group(list(group_sizes))
+    return xgb.train(
+        {
+            # rank:pairwise is the robust LambdaRank/LambdaMART objective on
+            # small binary Save/Reject sets. rank:ndcg often yields constant
+            # scores with only a few feedback examples.
+            "objective": "rank:pairwise",
+            "max_depth": 3,
+            "eta": 0.1,
+            "min_child_weight": 1,
+            "lambda": 1,
+            "nthread": 1,
+            "seed": 42,
+            "verbosity": 0,
+        },
+        training,
+        num_boost_round=100,
+    )
+
+
+def _scale_rank_scores(values) -> tuple[float, ...]:
+    """Min-max scale unbounded ranker scores to 0-100 for the existing UI."""
+    import numpy as np
+
+    arr = np.asarray(values, dtype=float)
+    if arr.size == 0:
+        return ()
+    lo, hi = float(arr.min()), float(arr.max())
+    if hi == lo:
+        return tuple(50.0 for _ in arr)
+    return tuple(float(score) for score in (arr - lo) / (hi - lo) * 100)
+
+
 def _learned_scores(
     df: pd.DataFrame, feedback: pd.DataFrame | None
 ) -> tuple[tuple[float, ...] | None, str]:
     rows, labels = _training_examples(feedback)
-    saved = sum(labels)
-    rejected = len(labels) - saved
-    if len(labels) < MIN_FEEDBACK_EXAMPLES or min(saved, rejected) < MIN_FEEDBACK_PER_CLASS:
-        return None, (
-            f"Using weighted ranking: XGBoost has {len(labels)}/{MIN_FEEDBACK_EXAMPLES} "
-            f"feedback examples ({saved} saves, {rejected} rejects); it needs "
-            f"at least {MIN_FEEDBACK_PER_CLASS} of each."
-        )
+    if not _enough_feedback(labels):
+        return None, _cold_start_status("XGBoost", labels)
 
     try:
         model = _fit_xgboost(rows, labels)
@@ -251,6 +362,27 @@ def _learned_scores(
     except Exception:
         return None, "XGBoost could not train; using weighted ranking for now."
     return scores, f"XGBoost trained from {len(labels)} saved/rejected feedback examples."
+
+
+def _lambdamart_scores(
+    df: pd.DataFrame, feedback: pd.DataFrame | None
+) -> tuple[tuple[float, ...] | None, str]:
+    rows, labels, groups = _grouped_training_examples(feedback)
+    if not _enough_feedback(labels):
+        return None, _cold_start_status("LambdaMART", labels)
+
+    try:
+        import xgboost as xgb
+
+        model = _fit_lambdamart(rows, labels, groups)
+        predictions = model.predict(xgb.DMatrix(_feature_rows(df)))
+        scores = _scale_rank_scores(predictions)
+    except Exception:
+        return None, "LambdaMART could not train; using weighted ranking for now."
+    return scores, (
+        f"LambdaMART (xgboost rank:pairwise) trained from {len(labels)} "
+        f"saved/rejected feedback examples. Saved listings are preferred to rejected ones."
+    )
 
 
 # --------------------------------------------------------------------------
@@ -281,6 +413,11 @@ def explain(
     row: pd.Series, w: dict[str, float], max_rent: float, model_used: bool = False
 ) -> str:
     if model_used:
+        if row.get("algorithm_used") == "lambdamart":
+            return (
+                f"Ranked #{int(row['rank'])}: LambdaMART ranks this from previous "
+                f"Save/Reject preferences (score {row['score']:.0f}/100)."
+            )
         return (
             f"Ranked #{int(row['rank'])}: XGBoost estimates a "
             f"{row['score']:.0f}% save preference from previous feedback."
@@ -320,7 +457,8 @@ def rank_listings(
     feedback: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Filter, score and rank listings; returns a DataFrame sorted best-first."""
-    w = normalise_weights(weights)
+    all_google_missing = google_ratings_all_missing(df)
+    w = scoring_weights(weights, df)
     scored = score_listings(add_normalised(df), w)
     algorithm_used = "weighted"
     ranking_status = "Weighted sum ranking."
@@ -329,9 +467,16 @@ def rank_listings(
         if learned_scores is not None:
             scored["score"] = learned_scores
             algorithm_used = "xgboost"
+    elif algorithm == "lambdamart":
+        learned_scores, ranking_status = _lambdamart_scores(scored, feedback)
+        if learned_scores is not None:
+            scored["score"] = learned_scores
+            algorithm_used = "lambdamart"
     elif algorithm == "pareto":
         algorithm_used = "pareto"
         ranking_status = "Pareto fronts ranked by weighted suitability within each front."
+    if all_google_missing:
+        ranking_status = ranking_status.rstrip(".") + ". " + GOOGLE_ALL_MISSING_NOTE
     scored["algorithm_used"] = algorithm_used
     scored["ranking_status"] = ranking_status
 
@@ -354,7 +499,7 @@ def rank_listings(
     out = out.sort_values(sort_columns, ascending=ascending).reset_index(drop=True)
     out.insert(0, "rank", out.index + 1)
     out["explanation"] = [
-        explain(r, w, max_rent, r["algorithm_used"] == "xgboost")
+        explain(r, w, max_rent, r["algorithm_used"] in {"xgboost", "lambdamart"})
         for _, r in out.iterrows()
     ]
     return out
