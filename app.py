@@ -53,13 +53,11 @@ DEFAULTS = {
     "page": "discover",
     "algorithm": "weighted",
     "use_live": False,
-    "ui_theme": "light",
     "sources": [],
 }
 
 MODE_LABEL = {"walk": "Walk", "bike": "Bike", "car": "Car", "transit": "Public"}
 COMMUTE_ORDER = ("bike", "transit", "walk", "car")
-LIGHT_MAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
 DARK_MAP = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
 _MAPS_TRAVEL = {"walk": "walking", "bike": "bicycling", "car": "driving", "transit": "transit"}
 ALGORITHMS = ("weighted", "pareto", "lambdamart")
@@ -215,86 +213,22 @@ def maps_directions_url(lat, lon, mode: str) -> str:
 
 
 def current_map_style() -> str:
-    return DARK_MAP if st.session_state.get("ui_theme", "light") == "dark" else LIGHT_MAP
+    return DARK_MAP
 
 
 def inject_css() -> None:
-    dark = st.session_state.get("ui_theme", "light") == "dark"
-    if dark:
-        bg, bg2, text, muted = "#1c1917", "#292524", "#f5f5f4", "#a8a29e"
-        line, chip, chip_text, card = "#44403c", "#44403c", "#e7e5e4", "#292524"
-        swatch_bg, swatch_fg = "#44403c", "#f5f5f4"
-        cmp_label_bg = "#1c1917"
-    else:
-        bg, bg2, text, muted = "#ffffff", "#faf6f2", "#1c1917", "#6b7280"
-        line, chip, chip_text, card = "#efeae4", "#f3f4f6", "#44403c", "#ffffff"
-        swatch_bg, swatch_fg = "#1c1917", "#f5f5f4"
-        cmp_label_bg = "#faf6f2"
-
-    if dark:
-        widget_css = ""
-    else:
-        widget_css = """
-button, .stButton > button, [data-testid="stBaseButton-secondary"],
-[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"] p,
-[kind="secondary"], [kind="primary"] {
-  background-color: #ffffff !important;
-  color: #1c1917 !important;
-  border: 1px solid #e7e5e4 !important;
-}
-[data-testid="stBaseButton-primary"], [kind="primary"] {
-  background-color: #e15a4a !important;
-  color: #ffffff !important;
-  border-color: #e15a4a !important;
-}
-[data-testid="stBaseButton-primary"] p, [kind="primary"] p {
-  color: #ffffff !important;
-}
-.stButton > button p, [data-testid="stBaseButton-secondary"] p {
-  color: #1c1917 !important;
-}
-[data-testid="stTextInput"] input,
-[data-testid="stDateInput"] input,
-[data-testid="stNumberInput"] input,
-[data-testid="stSelectbox"] div,
-[data-baseweb="select"] > div,
-[data-baseweb="input"] input {
-  background-color: #ffffff !important;
-  color: #1c1917 !important;
-  caret-color: #1c1917 !important;
-}
-[data-baseweb="select"] span, [data-baseweb="input"] {
-  color: #1c1917 !important;
-}
-[data-testid="stPills"] button, [role="radiogroup"] button,
-div[data-testid="stPills"] [class*="pill"],
-button[kind="segmented"] {
-  background-color: #ffffff !important;
-  color: #1c1917 !important;
-  border: 1px solid #e7e5e4 !important;
-}
-[data-testid="stPills"] button[aria-checked="true"],
-[data-testid="stPills"] button[kind="primary"],
-button[kind="segmented"][aria-checked="true"] {
-  background-color: #ffffff !important;
-  color: #e15a4a !important;
-  border: 1px solid #e15a4a !important;
-}
-[data-testid="stRadio"] label, [data-testid="stCheckbox"] label,
-[data-testid="stSlider"] label, [data-testid="stMarkdown"] p {
-  color: #1c1917 !important;
-}
-.nest-muted, .nest-count, [data-testid="stCaption"] { color: #6b7280 !important; }
-.nest-kicker { color: #e15a4a !important; }
-input::placeholder, [data-baseweb="input"] input::placeholder {
-  color: #a8a29e !important;
-}
-"""
+    bg, bg2, text, muted = "#1c1917", "#292524", "#f5f5f4", "#a8a29e"
+    line, chip, chip_text, card = "#44403c", "#44403c", "#e7e5e4", "#292524"
+    swatch_bg, swatch_fg = "#44403c", "#f5f5f4"
+    cmp_label_bg = "#1c1917"
 
     st.markdown(
         f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,520;8..60,600&family=Inter:wght@400;500;600&display=swap');
+html, body, .stApp {{
+  color-scheme: dark;
+}}
 html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
 [data-testid="stMain"], .main, .block-container,
 [data-testid="stSidebar"], [data-testid="stSidebar"] > div, section[data-testid="stSidebar"] {{
@@ -375,7 +309,8 @@ div[data-testid="stVerticalBlockBorderWrapper"] {{
   background-color: {card};
   border-color: {line};
 }}
-        """ + widget_css + "</style>",
+</style>
+        """,
         unsafe_allow_html=True,
     )
 
@@ -594,7 +529,7 @@ def _date_input(column, label: str, key: str) -> None:
     extra = {}
     if key not in st.session_state:
         extra["value"] = None
-    column.date_input(label, key=key, **extra)
+    column.date_input(label, key=key, format="DD/MM/YYYY", **extra)
 
 
 def render_filters(counts: dict) -> None:
@@ -957,14 +892,6 @@ def load_frame(
 def render_settings(df_holder: dict) -> None:
     st.header("Settings")
     st.caption("API keys, ranking algorithm, and weights. The Discover page keeps the housing filters.")
-    if st.session_state.get("ui_theme") not in ("light", "dark"):
-        st.session_state["ui_theme"] = "light"
-    st.pills(
-        "Theme",
-        ["light", "dark"],
-        format_func=lambda v: "Light" if v == "light" else "Dark",
-        key="ui_theme",
-    )
     st.subheader("Algorithm")
     if st.session_state.get("algorithm") not in ALGORITHMS:
         st.session_state["algorithm"] = "weighted"
