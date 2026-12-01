@@ -73,6 +73,11 @@ PLATFORM = {
     "kkik": ("KKIK", "violet"),
     "synthetic": ("Synthetic", "gray"),
 }
+HOUSE_IMAGES = (
+    "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=900&q=80",
+    "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=900&q=80",
+    "https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?auto=format&fit=crop&w=900&q=80",
+)
 
 
 def platform_of(source) -> tuple[str, str]:
@@ -83,6 +88,15 @@ def platform_of(source) -> tuple[str, str]:
     if key.lower() in ("", "nan", "none"):
         return "", "gray"
     return PLATFORM.get(key.lower(), (key, "gray"))
+
+
+def listing_image(row: pd.Series) -> str:
+    """Use a listing's photo when available, otherwise a representative interior."""
+    image_url = row.get("image_url")
+    if image_url is not None and pd.notna(image_url) and str(image_url).strip():
+        return str(image_url).strip()
+    return HOUSE_IMAGES[(int(row.get("id", 0)) - 1) % len(HOUSE_IMAGES)]
+
 
 st.set_page_config(
     page_title="NEST Copenhagen",
@@ -419,10 +433,7 @@ def render_place_card(row: pd.Series, rating_fill: float, cheapest_id) -> None:
     else:
         avail = f"Available from {available}"
     with st.container(border=True):
-        st.markdown(
-            f"<div class='nest-swatch'>{kind.upper()} · {area.upper()}</div>",
-            unsafe_allow_html=True,
-        )
+        st.image(listing_image(row), width="stretch")
         if badge:
             st.markdown(f"<div class='nest-kicker'>{badge}</div>", unsafe_allow_html=True)
         st.markdown(f"**{row['title']}**")
@@ -448,10 +459,7 @@ def render_featured(row: pd.Series, rating_fill: float) -> None:
     with st.container(border=True):
         photo, body, actions = st.columns([1.1, 2.4, 1])
         with photo:
-            st.markdown(
-                f"<div class='nest-swatch'>{kind.upper()}<br>{area.upper()}</div>",
-                unsafe_allow_html=True,
-            )
+            st.image(listing_image(row), width="stretch")
         with body:
             st.markdown(f"<div class='nest-kicker'>{kind} · {area}</div>", unsafe_allow_html=True)
             st.markdown(
@@ -1039,6 +1047,7 @@ def render_saved(df: pd.DataFrame) -> None:
         for column, (_, row) in zip(columns, records[start:start + 3]):
             with column:
                 with st.container(border=True):
+                    st.image(listing_image(row), width="stretch")
                     st.markdown(f"**{row['title']}**")
                     st.caption(f"{row.get('type', '')} · {row.get('area', '')}")
                     st.markdown(
